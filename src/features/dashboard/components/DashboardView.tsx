@@ -109,6 +109,7 @@ import { ProjectLinksDropdown, ProjectLinksMain } from '../../project-links/comp
 import { StatusMain } from '../../status/components/StatusMain';
 import { ProceduresMain } from '../../procedures/components/ProceduresMain';
 import { ServiceView } from '../../service/components/ServiceView';
+import { MaintenanceTicketsMain } from '../../maintenance-tickets/components/MaintenanceTicketsMain';
 import {
   buildCbcpReportData,
   exportCbcpReportToExcel,
@@ -166,7 +167,7 @@ export const DashboardView = ({
   }, [registryWorkItems, limitWorkHoursToProjectDates, projectDateFrom, projectDateTo]);
   const [maintenanceEntries, setMaintenanceEntries] = useState<MaintenanceEntry[]>([]);
   const [pendingSettlementEntries, setPendingSettlementEntries] = useState<PendingSettlementEntry[]>([]);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'pendingSettlement' | 'work' | 'settlements' | 'maintenance' | 'service' | 'status' | 'daily' | 'procedures' | 'youtrack' | 'estimation' | 'notes' | '__status_placeholder__'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'pendingSettlement' | 'work' | 'settlements' | 'maintenance' | 'tickets' | 'service' | 'status' | 'daily' | 'procedures' | 'youtrack' | 'estimation' | 'notes' | '__status_placeholder__'>('dashboard');
   const [isExecutiveSettlementReportOpen, setIsExecutiveSettlementReportOpen] = useState(false);
   const [isFinancialDataVisible, setIsFinancialDataVisible] = useState(false);
   const [dashboardSyncProgress, setDashboardSyncProgress] = useState<SyncProgress | null>(null);
@@ -192,6 +193,7 @@ export const DashboardView = ({
     }
 
     const allowedTabs = ['dashboard', 'orders', 'pendingSettlement', 'work', 'settlements', 'maintenance', 'service', 'status', 'daily', 'procedures', 'youtrack', 'estimation', 'notes'];
+    if (selectedProject.hasMaintenance) allowedTabs.push('tickets');
     if (allowedTabs.includes(storedTab)) {
       setActiveTab(storedTab as typeof activeTab);
       return;
@@ -1347,7 +1349,7 @@ export const DashboardView = ({
             </div>
           </div>
         )}
-        <div className="flex items-center gap-8 border-b border-gray-200 dark:border-gray-800 mb-4 font-medium text-sm">
+        <div className="flex items-center gap-8 overflow-x-auto whitespace-nowrap [&>button]:shrink-0 border-b border-gray-200 dark:border-gray-800 mb-4 font-medium text-sm">
           <button
             onClick={() => setActiveTab('dashboard')}
             className={`pb-3 border-b-2 transition-colors ${activeTab === 'dashboard' ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}
@@ -1384,6 +1386,14 @@ export const DashboardView = ({
               className={`pb-3 border-b-2 transition-colors ${activeTab === 'maintenance' ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}
             >
               Utrzymanie
+            </button>
+          )}
+          {selectedProject.hasMaintenance && (
+            <button
+              onClick={() => setActiveTab('tickets')}
+              className={`pb-3 border-b-2 transition-colors ${activeTab === 'tickets' ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}
+            >
+              {'Rejestr zg\u0142osze\u0144'}
             </button>
           )}
           <button
@@ -3115,6 +3125,10 @@ export const DashboardView = ({
 
         {activeTab === 'maintenance' && selectedProject.hasMaintenance && (
           <MaintenanceView project={selectedProject} />
+        )}
+
+        {activeTab === 'tickets' && selectedProject.hasMaintenance && (
+          <MaintenanceTicketsMain key={selectedProject.id} project={selectedProject} />
         )}
 
         {activeTab === 'service' && (

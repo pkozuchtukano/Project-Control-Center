@@ -12,6 +12,8 @@ import { addBusinessDays, addDays, addHours, addMonths } from 'date-fns';
 import { GoogleDocsService } from './googleDocsService.js';
 import { getEnvSettings } from './envConfig.js';
 import { createYouTrackAuth } from './youtrackAuth.js';
+import { getMaintenanceTicketError } from '../src/features/maintenance-tickets/utils/ticketUtils.js';
+import type { MaintenanceTicket } from '../src/types.js';
 import type { ScheduledTask, DailyHub, DailySection, ScheduledTaskContentSource, ServiceObligation, ServiceTask, ServiceEvent, GeminiGenerateRequest, GeminiGenerateResponse, DailyAiAnalysis, PendingSettlementEntry, Procedure } from '../src/types.js';
 
 // To address '__filename is not defined' in built ESM Vite-Electron environments,
@@ -597,6 +599,13 @@ db.exec(`
         updatedAt TEXT NOT NULL,
         data TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS maintenance_tickets (
+        id TEXT PRIMARY KEY,
+        projectId TEXT NOT NULL,
+        reportedAt TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_maintenance_tickets_project_date ON maintenance_tickets(projectId, reportedAt);
     CREATE TABLE IF NOT EXISTS maintenance_entries (
         id TEXT PRIMARY KEY,
         projectId TEXT NOT NULL,
@@ -911,6 +920,13 @@ const initializeDatabase = () => {
             updatedAt TEXT NOT NULL,
             data TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS maintenance_tickets (
+            id TEXT PRIMARY KEY,
+            projectId TEXT NOT NULL,
+            reportedAt TEXT NOT NULL,
+            data TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_maintenance_tickets_project_date ON maintenance_tickets(projectId, reportedAt);
         CREATE TABLE IF NOT EXISTS maintenance_entries (
             id TEXT PRIMARY KEY,
             projectId TEXT NOT NULL,
@@ -5112,6 +5128,53 @@ ipcMain.handle('delete-status-report', async (_, id: string) => {
         console.error('BĹ‚Ä…d usuwania status report:', error);
         throw error;
     }
+});
+
+ipcMain.handle('get-maintenance-tickets', async (_, projectId: string) => {
+    if (typeof projectId !== 'string' || !projectId.trim()) throw new Error('Niepoprawny projekt.');
+    const rows = db.prepare(`
+        SELECT data FROM maintenance_tickets WHERE projectId = ? ORDER BY reportedAt DESC, id DESC
+    `).all(projectId) as { data: string }[];
+    return rows.map(row => JSON.parse(row.data));
+});
+
+ipcMain.handle('save-maintenance-ticket', async (_, data: MaintenanceTicket) => {
+    const error = getMaintenanceTicketError(data);
+    if (error) throw new Error(error);
+    const project = db.prepare('SELECT data FROM projects WHERE id = ?').get(data.projectId) as { data: string } | undefined;
+    if (!project || !JSON.parse(project.data).hasMaintenance) throw new Error('Projekt nie ma w\u0142\u0105czonego utrzymania.');
+
+    const existing = db.prepare('SELECT projectId, data FROM maintenance_tickets WHERE id = ?').get(data.id) as { projectId: string; data: string } | undefined;
+    if (existing && existing.projectId !== data.projectId) throw new Error('Zg\u0142oszenie nale\u017cy do innego projektu.');
+    const timestamp = new Date().toISOString();
+    const ticket: MaintenanceTicket = {
+        id: data.id,
+        projectId: data.projectId,
+        reportedAt: data.reportedAt,
+        portalUrl: data.portalUrl.trim(),
+        confirmedAt: data.confirmedAt,
+        resolvedOn: data.resolvedOn,
+        problem: data.problem.trim(),
+        solution: data.solution.trim(),
+        type: data.type,
+        category: data.category,
+        isSettled: data.isSettled,
+        createdAt: existing ? JSON.parse(existing.data).createdAt : timestamp,
+        updatedAt: timestamp,
+    };
+    db.prepare(`
+        INSERT INTO maintenance_tickets (id, projectId, reportedAt, data) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET reportedAt = excluded.reportedAt, data = excluded.data
+    `).run(ticket.id, ticket.projectId, ticket.reportedAt, JSON.stringify(ticket));
+    return { success: true, ticket };
+});
+
+ipcMain.handle('delete-maintenance-ticket', async (_, data: { id: string; projectId: string }) => {
+    if (typeof data?.id !== 'string' || !data.id.trim() || typeof data.projectId !== 'string' || !data.projectId.trim()) {
+        throw new Error('Niepoprawne dane zg\u0142oszenia.');
+    }
+    db.prepare('DELETE FROM maintenance_tickets WHERE id = ? AND projectId = ?').run(data.id, data.projectId);
+    return { success: true };
 });
 
 ipcMain.handle('get-maintenance-entries', async (_, projectId: string) => {

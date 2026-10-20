@@ -74,6 +74,22 @@ export type ProjectLink = {
   updatedAt: string;
 };
 
+export type MaintenanceTicket = {
+  id: string;
+  projectId: string;
+  reportedAt: string;
+  portalUrl: string;
+  confirmedAt: string;
+  resolvedOn: string;
+  problem: string;
+  solution: string;
+  type: 'B\u0142\u0105d' | 'Awaria' | 'Usterka' | 'Pytanie';
+  category: 'Krytyczny' | 'Wa\u017cny' | 'Zwyk\u0142y' | 'Kosmetyczny';
+  isSettled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type ProcedureParameterKey = 'handoverProtocol' | 'acceptanceProtocol' | 'invoice' | 'custom';
 
 export type ProcedureParameter = {

@@ -6,6 +6,7 @@ import type {
   GeminiGenerateRequest,
   GeminiGenerateResponse,
   MaintenanceEntry,
+  MaintenanceTicket,
   MaintenanceInvoiceEmailTemplateData,
   MaintenanceSettlementEmailTemplateData,
   Order,
@@ -83,6 +84,9 @@ declare global {
       saveStatusReport: (data: { projectId: string, data: StatusReport }) => Promise<{ success: boolean }>;
       deleteStatusReport: (id: string) => Promise<{ success: boolean }>;
       getMaintenanceEntries: (projectId: string) => Promise<MaintenanceEntry[]>;
+      getMaintenanceTickets: (projectId: string) => Promise<MaintenanceTicket[]>;
+      saveMaintenanceTicket: (data: MaintenanceTicket) => Promise<{ success: boolean; ticket: MaintenanceTicket }>;
+      deleteMaintenanceTicket: (data: { id: string; projectId: string }) => Promise<{ success: boolean }>;
       saveMaintenanceEntry: (data: MaintenanceEntry) => Promise<{ success: boolean }>;
       deleteMaintenanceEntry: (id: string) => Promise<{ success: boolean }>;
       getPendingSettlementEntries: (projectId: string) => Promise<PendingSettlementEntry[]>;
