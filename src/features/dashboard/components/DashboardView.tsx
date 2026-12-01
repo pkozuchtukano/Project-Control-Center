@@ -2106,7 +2106,7 @@ export const DashboardView = ({
         )}
 
         {activeTab === 'orders' && (
-          <OrdersRegistryView />
+          <OrdersRegistryView key={selectedProject.id} />
         )}
 
         {activeTab === 'work' && (
@@ -3124,7 +3124,7 @@ export const DashboardView = ({
         )}
 
         {activeTab === 'maintenance' && selectedProject.hasMaintenance && (
-          <MaintenanceView project={selectedProject} />
+          <MaintenanceView key={selectedProject.id} project={selectedProject} />
         )}
 
         {activeTab === 'tickets' && selectedProject.hasMaintenance && (
@@ -3154,11 +3154,12 @@ export const DashboardView = ({
         )}
 
         {activeTab === 'estimation' && (
-          <EstimationMain project={selectedProject} />
+          <EstimationMain key={selectedProject.id} project={selectedProject} />
         )}
 
         {activeTab === 'notes' && (
           <MeetingNotesMain
+            key={selectedProject.id}
             project={selectedProject}
             onGoogleAuthorizationRequired={onGoogleAuthorizationRequired}
           />
@@ -3935,11 +3936,16 @@ const OrderProtocolFlowModal = ({
       ? [...new Set([...completedStepIds, stepId])]
       : completedStepIds.filter(id => id !== stepId);
 
-    await onSave(order.id, {
-      steps: persistedSteps,
-      completedStepIds: nextCompletedStepIds,
-      updatedAt: new Date().toISOString(),
-    });
+    setIsSaving(true);
+    try {
+      await onSave(order.id, {
+        steps: persistedSteps,
+        completedStepIds: nextCompletedStepIds,
+        updatedAt: new Date().toISOString(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -4278,6 +4284,7 @@ const OrderProtocolFlowModal = ({
                             type="checkbox"
                             checked={isCompleted}
                             onChange={(event) => void handleToggleStepCompleted(step.id, event.target.checked)}
+                            disabled={isSaving}
                             className="sr-only"
                           />
                           <CheckCircle size={18} className={isCompleted ? '' : 'opacity-55'} />
@@ -4624,7 +4631,7 @@ const OrderCreateEditFlowPanel = ({
   const [draftSteps, setDraftSteps] = useState<OrderProtocolStep[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedVariableId, setCopiedVariableId] = useState<string | null>(null);
-  const normalizedFlow = normalizeOrderProtocolFlow(flow);
+  const normalizedFlow = useMemo(() => normalizeOrderProtocolFlow(flow), [flow]);
   const persistedSteps = normalizedFlow.steps;
   const completedStepIds = normalizedFlow.completedStepIds || [];
   const availableVariables = getOrderProtocolVariableDefinitions(order, project, 'PP')
@@ -5352,18 +5359,6 @@ const renderResolvedTemplateWithHighlightedValues = (
   });
 };
 
-const normalizeMaintenanceSettlementFlow = (flow?: MaintenanceEntry['settlementFlow'] | null): OrderProtocolFlow => ({
-  steps: Array.isArray(flow?.steps)
-    ? flow.steps.map(step => createOrderProtocolStep(step))
-    : [],
-  completedStepIds: Array.isArray(flow?.completedStepIds)
-    ? flow.completedStepIds.filter((stepId): stepId is string => typeof stepId === 'string' && stepId.trim().length > 0)
-    : [],
-  updatedAt: flow?.updatedAt,
-});
-
-const normalizeMaintenanceInvoiceFlow = (flow?: MaintenanceEntry['invoiceFlow'] | null): OrderProtocolFlow => normalizeMaintenanceSettlementFlow(flow);
-
 const resolveMaintenanceSettlementTemplate = (
   template: string,
   entry: MaintenanceEntry,
@@ -5406,6 +5401,7 @@ const parseCalendarDate = (value?: string) => {
 };
 
 const MaintenanceView = ({ project }: { project: Project }) => {
+  const { updateProject } = useProjectContext();
   const [entries, setEntries] = useState<MaintenanceEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -5637,7 +5633,8 @@ const MaintenanceView = ({ project }: { project: Project }) => {
         entry={settlementEntry}
         project={project}
         onClose={() => setSettlementEntryId(null)}
-        onSave={handleSaveSettlementFlow}
+        onSaveFlow={(flow) => updateProject(project.id, { maintenanceSettlementFlow: flow })}
+        onSaveProgress={handleSaveSettlementFlow}
         mode="settlement"
       />
       <MaintenanceSettlementFlowModal
@@ -5645,7 +5642,8 @@ const MaintenanceView = ({ project }: { project: Project }) => {
         entry={invoiceEntry}
         project={project}
         onClose={() => setInvoiceEntryId(null)}
-        onSave={handleSaveInvoiceFlow}
+        onSaveFlow={(flow) => updateProject(project.id, { maintenanceInvoiceFlow: flow })}
+        onSaveProgress={handleSaveInvoiceFlow}
         mode="invoice"
       />
     </div>
@@ -7509,22 +7507,23 @@ const MaintenanceSettlementFlowModal = ({
   entry,
   project,
   onClose,
-  onSave,
+  onSaveFlow,
+  onSaveProgress,
   mode = 'settlement',
 }: {
   isOpen: boolean;
   entry: MaintenanceEntry | null;
   project: Project;
   onClose: () => void;
-  onSave: (entryId: string, flow: OrderProtocolFlow) => Promise<void>;
+  onSaveFlow: (flow: OrderProtocolFlow) => Promise<void>;
+  onSaveProgress: (entryId: string, flow: OrderProtocolFlow) => Promise<void>;
   mode?: 'settlement' | 'invoice';
 }) => {
+  const entryFlow = mode === 'invoice' ? entry?.invoiceFlow : entry?.settlementFlow;
+  const projectFlow = mode === 'invoice' ? project.maintenanceInvoiceFlow : project.maintenanceSettlementFlow;
+  const flowDefinition = projectFlow ?? entryFlow;
   const [isEditMode, setIsEditMode] = useState(false);
-  const [draftSteps, setDraftSteps] = useState(() => (
-    mode === 'invoice'
-      ? normalizeMaintenanceInvoiceFlow(entry?.invoiceFlow).steps
-      : normalizeMaintenanceSettlementFlow(entry?.settlementFlow).steps
-  ));
+  const [draftSteps, setDraftSteps] = useState(() => normalizeOrderProtocolFlow(flowDefinition).steps);
   const [isSaving, setIsSaving] = useState(false);
   const [isVariablesSectionExpanded, setIsVariablesSectionExpanded] = useState(false);
   const [emailTemplateData, setEmailTemplateData] = useState<MaintenanceSettlementEmailTemplateData | MaintenanceInvoiceEmailTemplateData | null>(null);
@@ -7544,13 +7543,11 @@ const MaintenanceSettlementFlowModal = ({
     }
 
     setIsEditMode(false);
-    setDraftSteps(mode === 'invoice'
-      ? normalizeMaintenanceInvoiceFlow(entry.invoiceFlow).steps
-      : normalizeMaintenanceSettlementFlow(entry.settlementFlow).steps);
+    setDraftSteps(normalizeOrderProtocolFlow(flowDefinition).steps);
     setIsSaving(false);
     setIsVariablesSectionExpanded(false);
     setCopiedField(null);
-  }, [entry, isOpen, mode]);
+  }, [entry, flowDefinition, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !entry) return;
@@ -7623,11 +7620,9 @@ const MaintenanceSettlementFlowModal = ({
 
   if (!isOpen || !entry) return null;
 
-  const normalizedFlow = mode === 'invoice'
-    ? normalizeMaintenanceInvoiceFlow(entry.invoiceFlow)
-    : normalizeMaintenanceSettlementFlow(entry.settlementFlow);
-  const persistedSteps = normalizedFlow.steps || [];
-  const completedStepIds = normalizedFlow.completedStepIds || [];
+  const persistedSteps = normalizeOrderProtocolFlow(flowDefinition).steps;
+  const completedStepIds = (entryFlow?.completedStepIds || [])
+    .filter((stepId) => persistedSteps.some((step) => step.id === stepId));
   const stepsToRender = isEditMode ? draftSteps : persistedSteps;
   const projectEmailTemplate = emailTemplateData?.emailTemplate || createEmptyEmailTemplate();
   const customVariableValues = projectEmailTemplate.variables || {};
@@ -7726,9 +7721,8 @@ const MaintenanceSettlementFlowModal = ({
         }))
         .filter(step => step.description || step.linkUrl || step.linkLabel);
 
-      await onSave(entry.id, {
+      await onSaveFlow({
         steps: cleanedSteps,
-        completedStepIds: completedStepIds.filter(stepId => cleanedSteps.some(step => step.id === stepId)),
         updatedAt: new Date().toISOString(),
       });
       setIsEditMode(false);
@@ -7742,11 +7736,16 @@ const MaintenanceSettlementFlowModal = ({
       ? [...new Set([...completedStepIds, stepId])]
       : completedStepIds.filter(id => id !== stepId);
 
-    await onSave(entry.id, {
-      steps: persistedSteps,
-      completedStepIds: nextCompletedStepIds,
-      updatedAt: new Date().toISOString(),
-    });
+    setIsSaving(true);
+    try {
+      await onSaveProgress(entry.id, {
+        steps: normalizeOrderProtocolFlow(entryFlow).steps,
+        completedStepIds: nextCompletedStepIds,
+        updatedAt: new Date().toISOString(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleOpenExternal = async (url: string) => {
@@ -8058,6 +8057,7 @@ const MaintenanceSettlementFlowModal = ({
                             type="checkbox"
                             checked={isCompleted}
                             onChange={(event) => void handleToggleStepCompleted(step.id, event.target.checked)}
+                            disabled={isSaving}
                             className="sr-only"
                           />
                           <CheckCircle size={18} className={isCompleted ? '' : 'opacity-55'} />

@@ -56,6 +56,7 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
   });
   const [draftFlowSteps, setDraftFlowSteps] = useState<OrderProtocolStep[]>([]);
   const skipNextSave = React.useRef(true);
+  const autoSaveTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     const loadEstimation = async () => {
@@ -111,28 +112,30 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
       return;
     }
 
-    const timer = setTimeout(() => {
+    autoSaveTimer.current = setTimeout(() => {
       handleSave();
     }, 1500); // 1.5s debounce
 
-    return () => clearTimeout(timer);
+    return () => clearTimeout(autoSaveTimer.current);
   }, [estimation]);
 
   const handleSave = async (updatedEstimation?: Estimation) => {
     const toSave = updatedEstimation || estimation;
-    if (!project || !toSave) return;
+    if (!project || !toSave || !window.electron) return false;
+    clearTimeout(autoSaveTimer.current);
     
     setIsSaving(true);
     try {
       const now = new Date().toISOString();
-      await window.electron?.saveEstimation({ 
+      await window.electron.saveEstimation({ 
         projectId: project.id, 
         data: { ...toSave, lastModified: now } 
       });
       setLastSaved(now);
+      return true;
     } catch (error) {
       console.error('Error saving estimation:', error);
-      // Don't alert on auto-save to avoid interrupting typing, just log
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -161,7 +164,7 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
 
   const handleReset = () => {
     if (project && confirm('Czy na pewno chcesz zresetować wycenę do domyślnych wartości?')) {
-      const defaultValue = createDefaultEstimation(project.id);
+      const defaultValue = { ...createDefaultEstimation(project.id), flow: normalizedFlow };
       setEstimation(defaultValue);
       setDraftFlowSteps(normalizeEstimationFlow(defaultValue.flow).steps);
       setIsFlowEditMode(false);
@@ -210,7 +213,8 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
     });
   };
 
-  const handleSaveFlow = () => {
+  const handleSaveFlow = async () => {
+    if (!estimation) return;
     const cleanedSteps = draftFlowSteps
       .map((step) => ({
         ...step,
@@ -220,16 +224,16 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
       }))
       .filter((step) => step.description || step.linkUrl || step.linkLabel);
 
-    setEstimation((prev) => prev
-      ? {
-          ...prev,
-          flow: {
-            steps: cleanedSteps,
-            completedStepIds: completedStepIds.filter((stepId) => cleanedSteps.some((step) => step.id === stepId)),
-            updatedAt: new Date().toISOString(),
-          },
-        }
-      : prev);
+    const flow: OrderProtocolFlow = {
+      steps: cleanedSteps,
+      completedStepIds: completedStepIds.filter((stepId) => cleanedSteps.some((step) => step.id === stepId)),
+      updatedAt: new Date().toISOString(),
+    };
+    if (!await handleSave({ ...estimation, flow })) {
+      alert('Nie uda\u0142o si\u0119 zapisa\u0107 flow wyceny.');
+      return;
+    }
+    setEstimation((prev) => prev ? { ...prev, flow } : prev);
     setIsFlowEditMode(false);
   };
 
@@ -431,6 +435,7 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
                   <button
                     type="button"
                     onClick={handleCancelFlowEdit}
+                    disabled={isSaving}
                     className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
                   >
                     <X size={16} />
@@ -439,6 +444,7 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
                   <button
                     type="button"
                     onClick={handleSaveFlow}
+                    disabled={isSaving}
                     className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
                   >
                     <CheckCircle2 size={16} />

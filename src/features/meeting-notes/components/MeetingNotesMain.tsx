@@ -149,6 +149,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const [draftFlowSteps, setDraftFlowSteps] = useState<OrderProtocolStep[]>([]);
   const [editorResetKey, setEditorResetKey] = useState(0);
   const shouldFocusEditorAfterResetRef = useRef(false);
+  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Load data
   useEffect(() => {
@@ -297,7 +298,8 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
 
   // Auto-save logic
   const handleSave = useCallback(async (currentData: MeetingNoteData) => {
-    if (!window.electron) return;
+    if (!window.electron) return false;
+    clearTimeout(autoSaveTimer.current);
     setIsSaving(true);
     try {
       await window.electron.saveMeetingNotes({
@@ -305,8 +307,10 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
         data: { ...currentData, lastModified: new Date().toISOString() }
       });
       setLastSaved(new Date());
+      return true;
     } catch (error) {
       console.error('Save error:', error);
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -314,12 +318,12 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
 
   // Debounced auto-save effect
   useEffect(() => {
-    const timer = setTimeout(() => {
+    autoSaveTimer.current = setTimeout(() => {
       if (!isLoading) {
         handleSave(data);
       }
     }, 2000);
-    return () => clearTimeout(timer);
+    return () => clearTimeout(autoSaveTimer.current);
   }, [data, handleSave, isLoading]);
 
   const togglePresence = (id: string) => {
@@ -370,7 +374,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
     setIsFlowEditMode(false);
   };
 
-  const handleSaveFlow = () => {
+  const handleSaveFlow = async () => {
     const cleanedSteps = draftFlowSteps
       .map((step) => ({
         ...step,
@@ -380,14 +384,16 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
       }))
       .filter((step) => step.description || step.linkUrl || step.linkLabel);
 
-    setData((prev) => ({
-      ...prev,
-      flow: {
-        steps: cleanedSteps,
-        completedStepIds: completedStepIds.filter((stepId) => cleanedSteps.some((step) => step.id === stepId)),
-        updatedAt: new Date().toISOString(),
-      },
-    }));
+    const flow: OrderProtocolFlow = {
+      steps: cleanedSteps,
+      completedStepIds: completedStepIds.filter((stepId) => cleanedSteps.some((step) => step.id === stepId)),
+      updatedAt: new Date().toISOString(),
+    };
+    if (!await handleSave({ ...data, flow })) {
+      alert('Nie uda\u0142o si\u0119 zapisa\u0107 flow notatki.');
+      return;
+    }
+    setData((prev) => ({ ...prev, flow }));
     setIsFlowEditMode(false);
   };
 
@@ -742,6 +748,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
                     <button
                       type="button"
                       onClick={handleCancelFlowEdit}
+                      disabled={isSaving}
                       className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
                     >
                       <X size={16} />
@@ -750,6 +757,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
                     <button
                       type="button"
                       onClick={handleSaveFlow}
+                      disabled={isSaving}
                       className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
                     >
                       <CheckCircle2 size={16} />

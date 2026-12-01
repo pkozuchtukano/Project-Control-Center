@@ -218,9 +218,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
   const updateProject = async (id: string, updates: Partial<Project>) => {
     const updated = projects.map(proj => proj.id === id ? normalizeProject({ ...proj, ...updates }) : proj);
     await syncDb(updated, orders);
-    if (selectedProject?.id === id) {
-      setSelectedProject(normalizeProject({ ...selectedProject, ...updates }));
-    }
+    setSelectedProject(current => current?.id === id ? updated.find(project => project.id === id) ?? current : current);
   };
 
   const deleteProject = async (id: string) => {

@@ -61,6 +61,8 @@ export type Project = {
   orderAcceptanceProtocolFlow?: OrderProtocolFlow;
   orderCreateEditFlow?: OrderProtocolFlow;
   orderInvoiceFlow?: OrderProtocolFlow;
+  maintenanceSettlementFlow?: OrderProtocolFlow;
+  maintenanceInvoiceFlow?: OrderProtocolFlow;
   stakeholders?: Stakeholder[];
 };
 
