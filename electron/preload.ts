@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { AppendGoogleNoteData } from '../src/features/meeting-notes/services/noteTables';
 
 // Expose safe context to the React app
 contextBridge.exposeInMainWorld('electron', {
@@ -89,7 +90,7 @@ contextBridge.exposeInMainWorld('electron', {
     savePendingSettlementEntry: (data: any) => ipcRenderer.invoke('save-pending-settlement-entry', data),
     savePendingSettlementSelection: (data: { projectId: string; selectedIds: string[] }) => ipcRenderer.invoke('save-pending-settlement-selection', data),
     deletePendingSettlementEntry: (id: string) => ipcRenderer.invoke('delete-pending-settlement-entry', id),
-    appendGoogleDoc: (data: { docLink: string, content: string, title: string, participants: string[] }) => ipcRenderer.invoke('append-google-doc', data),
+    appendGoogleDoc: (data: AppendGoogleNoteData) => ipcRenderer.invoke('append-google-doc', data),
     getGoogleAuthStatus: () => ipcRenderer.invoke('get-google-auth-status'),
     getGoogleAuthUrl: () => ipcRenderer.invoke('get-google-auth-url'),
     authorizeGoogle: (code: string) => ipcRenderer.invoke('authorize-google', code),

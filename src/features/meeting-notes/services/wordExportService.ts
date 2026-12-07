@@ -9,7 +9,6 @@ import {
   WidthType, 
   BorderStyle, 
   AlignmentType, 
-  HeadingLevel,
   TableLayoutType,
   VerticalAlign,
   ShadingType
@@ -18,104 +17,7 @@ import { saveAs } from 'file-saver';
 import { format } from 'date-fns';
 import type { Project, Stakeholder } from '../../../types';
 
-const POLISH_WORD_LANGUAGE = {
-  value: 'pl-PL',
-  eastAsia: 'pl-PL',
-  bidirectional: 'pl-PL',
-} as const;
-
-/**
- * Basic HTML to DOCX converter for Tiptap content.
- * Handles: <p>, <ul>, <ol>, <li>, <strong>, <em>, <u>, <h1>, <h2>
- */
-const parseHtmlToDocx = (html: string): Paragraph[] => {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-  const paragraphs: Paragraph[] = [];
-
-  const processNode = (node: Node): Paragraph[] => {
-    const nodeParagraphs: Paragraph[] = [];
-
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      const element = node as HTMLElement;
-      
-      if (element.tagName === 'P') {
-        nodeParagraphs.push(new Paragraph({
-          children: processChildren(element),
-          spacing: { after: 200 }
-        }));
-      } else if (element.tagName === 'UL' || element.tagName === 'OL') {
-        const listItems = element.querySelectorAll('li');
-        listItems.forEach((li, index) => {
-          const listPrefix = element.tagName === 'OL' ? `${index + 1}. ` : '• ';
-          nodeParagraphs.push(new Paragraph({
-            children: [
-              new TextRun({
-                text: listPrefix,
-                font: "Calibri",
-                size: 24,
-                language: POLISH_WORD_LANGUAGE,
-              }),
-              ...processChildren(li as HTMLElement),
-            ],
-            spacing: { after: 120 }
-          }));
-        });
-      } else if (element.tagName === 'H1') {
-        nodeParagraphs.push(new Paragraph({
-          text: element.textContent || '',
-          heading: HeadingLevel.HEADING_1,
-          spacing: { before: 400, after: 200 }
-        }));
-      } else if (element.tagName === 'H2') {
-        nodeParagraphs.push(new Paragraph({
-          text: element.textContent || '',
-          heading: HeadingLevel.HEADING_2,
-          spacing: { before: 300, after: 150 }
-        }));
-      } else {
-        // Recursively process other tags
-        Array.from(element.childNodes).forEach(child => {
-          nodeParagraphs.push(...processNode(child));
-        });
-      }
-    }
-    return nodeParagraphs;
-  };
-
-  const processChildren = (element: HTMLElement): TextRun[] => {
-    const runs: TextRun[] = [];
-    Array.from(element.childNodes).forEach(child => {
-      if (child.nodeType === Node.TEXT_NODE) {
-        runs.push(new TextRun({ 
-          text: child.textContent || '',
-          font: "Calibri",
-          size: 24, // 12pt
-          language: POLISH_WORD_LANGUAGE,
-        }));
-      } else if (child.nodeType === Node.ELEMENT_NODE) {
-        const el = child as HTMLElement;
-        const text = el.textContent || '';
-        runs.push(new TextRun({
-          text,
-          bold: el.tagName === 'STRONG' || el.tagName === 'B',
-          italics: el.tagName === 'EM' || el.tagName === 'I',
-          underline: el.tagName === 'U' ? {} : undefined,
-          font: "Calibri",
-          size: 24, // 12pt
-          language: POLISH_WORD_LANGUAGE,
-        }));
-      }
-    });
-    return runs;
-  };
-
-  Array.from(doc.body.childNodes).forEach(node => {
-    paragraphs.push(...processNode(node));
-  });
-
-  return paragraphs;
-};
+import { parseHtmlToDocx, POLISH_WORD_LANGUAGE } from './noteWordContent';
 
 export const exportNoteToWord = async (project: Project, noteData: { titleTemplate: string, stakeholders: Stakeholder[], content: string, variables?: Record<string, string> }) => {
   const now = new Date();

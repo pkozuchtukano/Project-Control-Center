@@ -4,6 +4,8 @@ import path from 'path';
 import fs from 'fs/promises';
 import { createReadStream, createWriteStream } from 'fs';
 import { pipeline } from 'stream/promises';
+import { appendGoogleNote } from './googleNoteExport.js';
+import type { GoogleNoteBlock } from '../src/features/meeting-notes/services/noteTables';
 
 type DriveFileMetadata = {
   id: string;
@@ -158,58 +160,13 @@ export class GoogleDocsService {
     return { success: true, destinationPath };
   }
 
-  async appendNote(docLink: string, title: string, participants: string[], content: string) {
+  async appendNote(docLink: string, title: string, participants: string[], blocks: GoogleNoteBlock[]) {
     if (!this.oauth2Client) throw new Error('Not authenticated');
 
     const docId = this.extractDocId(docLink);
     const docs = google.docs({ version: 'v1', auth: this.oauth2Client });
 
-    // 1. Get document to find the end index
-    const doc = await docs.documents.get({ documentId: docId });
-    const endIndex = (doc.data.body?.content?.slice(-1)[0]?.endIndex || 1) - 1;
-
-    // 2. Prepare formatting
-    const timestamp = new Date().toLocaleString('pl-PL');
-    const headerText = `\n\n------------------------------------------------\nNOTATKA: ${title}\nData: ${timestamp}\n`;
-    const participantsText = `Uczestnicy:\n${participants.map(p => `- ${p}`).join('\n')}\n\n`;
-    
-    // Simple text for now, can be improved to handle basic HTML if needed
-    // Stripping HTML tags for the text append
-    const cleanContent = content.replace(/<[^>]*>/g, (tag) => {
-        if (tag === '</p>' || tag === '<br>' || tag === '<br/>' || tag === '</li>') return '\n';
-        return '';
-    }).replace(/&nbsp;/g, ' ');
-
-    const fullTextToAppend = `${headerText}${participantsText}${cleanContent}\n`;
-
-    const requests = [
-      {
-        insertText: {
-          location: { index: endIndex },
-          text: fullTextToAppend
-        }
-      },
-      {
-        updateTextStyle: {
-          range: {
-            startIndex: endIndex + 2, // After \n\n
-            endIndex: endIndex + headerText.length
-          },
-          textStyle: {
-            bold: true,
-            fontSize: { magnitude: 14, unit: 'PT' }
-          },
-          fields: 'bold,fontSize'
-        }
-      }
-    ];
-
-    await docs.documents.batchUpdate({
-      documentId: docId,
-      requestBody: { requests }
-    });
-
-    return { success: true };
+    return appendGoogleNote(docs, docId, title, participants, blocks, new Date().toLocaleString('pl-PL'));
   }
 
   private encodeMimeHeader(value: string) {

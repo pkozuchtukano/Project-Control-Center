@@ -8,6 +8,8 @@ import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
 import Mention from '@tiptap/extension-mention';
 import { getSuggestionParams } from './suggestion';
+import { tableExtensions } from './tableExtensions';
+import { pasteMarkdownTable } from './tablePaste';
 import {
   Bold, Italic, Underline as UnderlineIcon,
   List, ListOrdered,
@@ -97,6 +99,7 @@ export const Editor = ({
       }),
       Underline,
       Highlight,
+      ...tableExtensions,
       Link.configure({
         openOnClick: openLinksOnClick,
       }),
@@ -122,7 +125,10 @@ export const Editor = ({
     ],
     content,
     editable: true,
-    editorProps: { attributes: { style: `min-height: ${minHeight}px` } },
+    editorProps: {
+      attributes: { style: `min-height: ${minHeight}px` },
+      handlePaste: pasteMarkdownTable,
+    },
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML());
     },
@@ -290,7 +296,7 @@ export const Editor = ({
         {menu}
       </BubbleMenu> : menu}
       <div
-        className="p-4 cursor-text"
+        className="p-4 cursor-text min-w-0 overflow-x-auto"
         style={{ minHeight: `${Math.max(minHeight + 20, 120)}px` }}
         onMouseDown={(event) => {
           const target = event.target as HTMLElement | null;

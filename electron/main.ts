@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url';
 import Database from 'better-sqlite3';
 import { addBusinessDays, addDays, addHours, addMonths } from 'date-fns';
 import { GoogleDocsService } from './googleDocsService.js';
+import type { AppendGoogleNoteData } from '../src/features/meeting-notes/services/noteTables';
 import { getEnvSettings } from './envConfig.js';
 import { createYouTrackAuth } from './youtrackAuth.js';
 import { getMaintenanceTicketError } from '../src/features/maintenance-tickets/utils/ticketUtils.js';
@@ -5591,10 +5592,10 @@ ipcMain.handle('delete-pending-settlement-entry', async (_, id: string) => {
     }
 });
 
-ipcMain.handle('append-google-doc', async (_, { docLink, content, title, participants }: { docLink: string, content: string, title: string, participants: string[] }) => {
+ipcMain.handle('append-google-doc', async (_, { docLink, blocks, title, participants }: AppendGoogleNoteData) => {
     try {
         await ensureGoogleCredentials();
-        return await gDocsService.appendNote(docLink, title, participants, content);
+        return await gDocsService.appendNote(docLink, title, participants, blocks);
     } catch (error) {
         console.error('BĹ‚Ä…d synchronizacji z Google Docs:', error);
         throw error;

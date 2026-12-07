@@ -3,6 +3,7 @@ import { Users, FileText, Send, CheckCircle2, Trash2, Loader2, FileDown, Sparkle
 import type { Project, MeetingNoteData, Stakeholder, OrderProtocolFlow, OrderProtocolStep } from '../../../types';
 import { format } from 'date-fns';
 import { exportNoteToWord } from '../services/wordExportService';
+import { parseGoogleNoteBlocks } from '../services/noteTables';
 import { parseDateVariable } from '../../../utils/dateParsing';
 import { ProjectLinksDropdown } from '../../project-links/components/ProjectLinksMain';
 import { Editor } from './Editor';
@@ -507,7 +508,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
         
         const res = await window.electron.appendGoogleDoc({
           docLink: project.googleDocLink,
-          content: replacedContent,
+          blocks: parseGoogleNoteBlocks(replacedContent),
           title: replacedTitle,
           participants
         });

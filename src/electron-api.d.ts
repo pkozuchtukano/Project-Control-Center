@@ -24,6 +24,7 @@ import type {
   Settings,
   StatusReport,
 } from './types';
+import type { AppendGoogleNoteData } from './features/meeting-notes/services/noteTables';
 
 declare global {
   interface Window {
@@ -108,7 +109,7 @@ declare global {
       writeClipboardHtml: (data: { html: string; text?: string; imageDataUrl?: string }) => Promise<{ success: boolean }>;
       askGemini: (data: GeminiGenerateRequest) => Promise<GeminiGenerateResponse>;
       exportDailyAiToClickUp: (data: { docUrl: string; title: string; content: string }) => Promise<{ success: boolean; mode: 'append' | 'create_page'; pageId?: string; docId: string; workspaceId: string; verified?: boolean }>;
-      appendGoogleDoc: (data: { docLink: string, content: string, title: string, participants: string[] }) => Promise<{ success: boolean }>;
+      appendGoogleDoc: (data: AppendGoogleNoteData) => Promise<{ success: boolean }>;
       getGoogleAuthStatus: () => Promise<{ isAuthenticated: boolean, hasCredentials: boolean }>;
       getGoogleAuthUrl: () => Promise<string>;
       authorizeGoogle: (code: string) => Promise<any>;
