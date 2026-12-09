@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('electron', {
     importDatabase: () => ipcRenderer.invoke('import-database'),
     exportPdf: (options?: { defaultFileName?: string, password?: string }) => ipcRenderer.invoke('export-pdf', options),
     writeClipboardHtml: (data: { html: string, text?: string }) => ipcRenderer.invoke('write-clipboard-html', data),
+    writeClipboardText: (text: string) => ipcRenderer.invoke('write-clipboard-text', text),
     askGemini: (data: any) => ipcRenderer.invoke('ask-gemini', data),
     exportDailyAiToClickUp: (data: any) => ipcRenderer.invoke('export-daily-ai-to-clickup', data),
     

@@ -107,6 +107,7 @@ declare global {
       onServiceAlerts: (callback: (payload: Array<{ taskId: string; projectId: string; projectCode?: string; projectName?: string; obligationCode?: string; title: string; dueDate: string; status: 'pending' | 'overdue' }>) => void) => void;
       offServiceAlerts: (callback: (payload: Array<{ taskId: string; projectId: string; projectCode?: string; projectName?: string; obligationCode?: string; title: string; dueDate: string; status: 'pending' | 'overdue' }>) => void) => void;
       writeClipboardHtml: (data: { html: string; text?: string; imageDataUrl?: string }) => Promise<{ success: boolean }>;
+      writeClipboardText: (text: string) => Promise<{ success: boolean }>;
       askGemini: (data: GeminiGenerateRequest) => Promise<GeminiGenerateResponse>;
       exportDailyAiToClickUp: (data: { docUrl: string; title: string; content: string }) => Promise<{ success: boolean; mode: 'append' | 'create_page'; pageId?: string; docId: string; workspaceId: string; verified?: boolean }>;
       appendGoogleDoc: (data: AppendGoogleNoteData) => Promise<{ success: boolean }>;

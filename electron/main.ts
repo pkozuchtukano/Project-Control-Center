@@ -1947,6 +1947,12 @@ ipcMain.handle('save-estimation', async (_, { projectId, data }: { projectId: st
     }
 });
 
+ipcMain.handle('write-clipboard-text', (_, text: string) => {
+    if (typeof text !== 'string') throw new Error('Nieprawidłowa treść schowka.');
+    electron.clipboard.writeText(text);
+    return { success: true };
+});
+
 ipcMain.handle('write-clipboard-html', async (_, payload: { html: string; text?: string; imageDataUrl?: string }) => {
     try {
         const { clipboard } = electron;

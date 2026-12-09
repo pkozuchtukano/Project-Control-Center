@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useEditor, useEditorState, EditorContent, type Editor as TiptapEditor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { Mark } from '@tiptap/core';
@@ -10,6 +10,8 @@ import Mention from '@tiptap/extension-mention';
 import { getSuggestionParams } from './suggestion';
 import { tableExtensions } from './tableExtensions';
 import { pasteMarkdownTable } from './tablePaste';
+import { getTableContextSelection, getTableSelection } from './tableActions';
+import { TableContextMenu, type TableContextTarget } from './TableContextMenu';
 import {
   Bold, Italic, Underline as UnderlineIcon,
   List, ListOrdered,
@@ -136,6 +138,9 @@ export const Editor = ({
 
   useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber });
 
+  const [contextTarget, setContextTarget] = useState<TableContextTarget | null>(null);
+  const closeTableMenu = useCallback(() => setContextTarget(null), []);
+
   const bubbleMenuOptions = useMemo(() => ({
     strategy: 'fixed', placement: 'top', offset: 8,
     flip: { padding: 8 }, shift: { padding: 8 },
@@ -153,6 +158,11 @@ export const Editor = ({
   if (!editor) {
     return null;
   }
+
+  const tableCellFromTarget = (target: EventTarget | null) => {
+    const cell = target instanceof Element ? target.closest('td, th') : null;
+    return editor.isEditable && cell && editor.view.dom.contains(cell) ? cell : null;
+  };
 
   const menu = (
       <div role="toolbar" aria-label="Formatowanie tekstu" className={`flex flex-wrap items-center gap-1 p-2 ${toolbar === 'selection' ? 'max-w-[min(640px,calc(100vw-24px))] rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-600 dark:bg-gray-900' : 'border-b border-gray-200 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-800/50'}`}>
@@ -298,6 +308,23 @@ export const Editor = ({
       <div
         className="p-4 cursor-text min-w-0 overflow-x-auto"
         style={{ minHeight: `${Math.max(minHeight + 20, 120)}px` }}
+        onMouseDownCapture={event => {
+          // Right-click must not collapse a previously selected rectangle of cells.
+          if (event.button === 2 && tableCellFromTarget(event.target)) event.preventDefault();
+        }}
+        onContextMenu={event => {
+          const cell = tableCellFromTarget(event.target);
+          if (!cell) return;
+          const selection = getTableContextSelection(editor.state, editor.view.posAtDOM(cell, 0));
+          if (!selection) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!editor.state.selection.eq(selection)) editor.view.dispatch(editor.state.tr.setSelection(selection));
+          const table = getTableSelection(editor.state);
+          if (!table) return;
+          setContextTarget({ x: event.clientX, y: event.clientY, doc: editor.state.doc,
+            selection: editor.state.selection, table });
+        }}
         onMouseDown={(event) => {
           const target = event.target as HTMLElement | null;
           if (target?.closest('.ProseMirror')) return;
@@ -306,6 +333,7 @@ export const Editor = ({
       >
         <EditorContent editor={editor} className="prose dark:prose-invert max-w-none focus:outline-none" />
       </div>
+      {contextTarget && <TableContextMenu editor={editor} target={contextTarget} onClose={closeTableMenu} />}
 
       <style>{`
         .ProseMirror h1 { font-size: 2.25em; font-weight: 700; margin-top: 0; margin-bottom: 0.8em; line-height: 1.1; }

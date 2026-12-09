@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { exportNoteToWord } from '../services/wordExportService';
 import { parseGoogleNoteBlocks } from '../services/noteTables';
 import { parseDateVariable } from '../../../utils/dateParsing';
+import { copyPlainText } from '../../../utils/clipboard';
 import { ProjectLinksDropdown } from '../../project-links/components/ProjectLinksMain';
 import { Editor } from './Editor';
 import './MeetingNotesMain.css';
@@ -143,6 +144,10 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [googleAuth, setGoogleAuth] = useState<{ isAuthenticated: boolean, hasCredentials: boolean }>({ isAuthenticated: false, hasCredentials: false });
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [confirmGoogleSync, setConfirmGoogleSync] = useState(false);
+  const [isSyncingGoogleDocs, setIsSyncingGoogleDocs] = useState(false);
+  const [googleSyncNotice, setGoogleSyncNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [showAuthInput, setShowAuthInput] = useState(false);
   const [authCode, setAuthCode] = useState('');
   const [isAuthenticating, setIsAuthenticating] = useState(false);
@@ -151,6 +156,10 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const [editorResetKey, setEditorResetKey] = useState(0);
   const shouldFocusEditorAfterResetRef = useRef(false);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const googleSyncInProgress = useRef(false);
+
+  useEffect(() => () => clearTimeout(copyFeedbackTimer.current), []);
 
   // Load data
   useEffect(() => {
@@ -204,7 +213,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
       window.open(url, '_blank');
       setShowAuthInput(true);
     } catch (error) {
-      alert('Błąd pobierania URL autoryzacji: ' + error);
+      setGoogleSyncNotice({ type: 'error', message: 'Błąd pobierania URL autoryzacji: ' + error });
     }
   };
 
@@ -216,9 +225,9 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
       await checkGoogleStatus();
       setShowAuthInput(false);
       setAuthCode('');
-      alert('Autoryzacja pomyślna!');
+      setGoogleSyncNotice({ type: 'success', message: 'Autoryzacja pomyślna!' });
     } catch (error) {
-      alert('Błąd autoryzacji: ' + error);
+      setGoogleSyncNotice({ type: 'error', message: 'Błąd autoryzacji: ' + error });
     } finally {
       setIsAuthenticating(false);
     }
@@ -474,61 +483,71 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
     });
   };
 
-  const syncWithGoogleDocs = async (skipConfirmation = false) => {
+  const requestGoogleSync = () => {
+    if (googleSyncInProgress.current) return;
+    setGoogleSyncNotice(null);
     if (!project.googleDocLink) {
-      alert('Brak linku do Google Docs w ustawieniach projektu!');
+      setGoogleSyncNotice({ type: 'error', message: 'Brak linku do Google Docs w ustawieniach projektu!' });
+      return;
+    }
+    setConfirmGoogleSync(true);
+  };
+
+  const syncWithGoogleDocs = async () => {
+    if (googleSyncInProgress.current) return;
+    setConfirmGoogleSync(false);
+    setGoogleSyncNotice(null);
+    const api = window.electron;
+    const docLink = project.googleDocLink;
+    if (!docLink || !api) {
+      setGoogleSyncNotice({ type: 'error', message: 'Synchronizacja z Google Docs jest niedostępna.' });
       return;
     }
 
-    if (!skipConfirmation && !confirm('Czy na pewno chcesz dopisać aktualną notatkę do Google Docs?')) return;
-
-    setIsSaving(true);
+    googleSyncInProgress.current = true;
+    setIsSyncingGoogleDocs(true);
     try {
       const participants = data.stakeholders
         .filter(s => s.isPresent)
         .map(s => `${s.name} (${s.role})`);
 
-      if (window.electron) {
-        // Double check auth
-        const status = await window.electron.getGoogleAuthStatus();
-        if (!status.isAuthenticated) {
-          if (onGoogleAuthorizationRequired) {
-            onGoogleAuthorizationRequired({
-              title: 'Wysłanie notatki do Google Docs',
-              run: () => syncWithGoogleDocs(true),
-            });
-          } else {
-            handleGoogleLogin();
-          }
-          return;
+      // Double check auth
+      const status = await api.getGoogleAuthStatus();
+      if (!status.isAuthenticated) {
+        if (onGoogleAuthorizationRequired) {
+          onGoogleAuthorizationRequired({
+            title: 'Wysłanie notatki do Google Docs',
+            run: () => syncWithGoogleDocs(),
+          });
+        } else {
+          await handleGoogleLogin();
         }
-
-        const replacedContent = resolveMeetingNotesContent();
-        const replacedTitle = replaceVariables(data.titleTemplate);
-        
-        const res = await window.electron.appendGoogleDoc({
-          docLink: project.googleDocLink,
-          blocks: parseGoogleNoteBlocks(replacedContent),
-          title: replacedTitle,
-          participants
-        });
-
-        if (res.success) {
-          alert('Notatka została pomyślnie dopisana do dokumentu.');
-        }
+        return;
       }
+
+      const replacedContent = resolveMeetingNotesContent();
+      const replacedTitle = replaceVariables(data.titleTemplate);
+      const res = await api.appendGoogleDoc({
+        docLink,
+        blocks: parseGoogleNoteBlocks(replacedContent),
+        title: replacedTitle,
+        participants
+      });
+
+      if (!res.success) throw new Error('Nie potwierdzono dopisania notatki do dokumentu.');
+      setGoogleSyncNotice({ type: 'success', message: 'Notatka została pomyślnie dopisana do dokumentu.' });
     } catch (error) {
       if (isGoogleAuthRefreshError(error) && onGoogleAuthorizationRequired) {
         onGoogleAuthorizationRequired({
           title: 'Wysłanie notatki do Google Docs',
-          run: () => syncWithGoogleDocs(true),
+          run: () => syncWithGoogleDocs(),
         });
         return;
       }
-      alert('Błąd synchronizacji: ' + error);
+      setGoogleSyncNotice({ type: 'error', message: 'Błąd synchronizacji: ' + error });
     } finally {
-      setIsSaving(false);
-      window.focus();
+      googleSyncInProgress.current = false;
+      setIsSyncingGoogleDocs(false);
     }
   };
 
@@ -604,6 +623,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   void handleCreateNewNote;
 
   const startNewNote = () => {
+    setConfirmGoogleSync(false);
     setData(prev => {
       const currentFlow = normalizeMeetingNotesFlow(prev.flow);
       const nextData = applyCurrentDateVariables({
@@ -629,9 +649,18 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
 
   const handleCopyEmailField = async (text: string, id: string) => {
     const processed = replaceVariables(text);
-    await navigator.clipboard.writeText(processed);
-    setCopiedField(id);
-    setTimeout(() => setCopiedField(null), 2000);
+    clearTimeout(copyFeedbackTimer.current);
+    setCopiedField(null);
+    setCopyError(null);
+    try {
+      await copyPlainText(processed, window.electron, navigator.clipboard);
+      clearTimeout(copyFeedbackTimer.current);
+      setCopiedField(id);
+      copyFeedbackTimer.current = setTimeout(() => setCopiedField(null), 2000);
+    } catch (error) {
+      console.error('Nie udało się skopiować szablonu wiadomości:', error);
+      setCopyError('Nie udało się skopiować tekstu. Spróbuj ponownie.');
+    }
   };
 
   const updateEmailTemplate = (updates: Partial<NonNullable<MeetingNoteData['emailTemplate']>>) => {
@@ -710,14 +739,37 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
           </button>
           
           <button
-            onClick={() => syncWithGoogleDocs()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700 transition shadow-md shadow-indigo-200 dark:shadow-none"
+            onClick={requestGoogleSync}
+            disabled={isSyncingGoogleDocs}
+            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700 transition shadow-md shadow-indigo-200 dark:shadow-none disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Send size={18} />
-            Wyślij do Google Docs
+            {isSyncingGoogleDocs ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+            {isSyncingGoogleDocs ? 'Wysyłanie do Google Docs...' : 'Wyślij do Google Docs'}
           </button>
         </div>
       </div>
+
+      {confirmGoogleSync && (
+        <div role="group" aria-label="Potwierdzenie wysłania do Google Docs" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100">
+          <p className="font-medium">Czy dopisać aktualną notatkę do Google Docs?</p>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setConfirmGoogleSync(false)} className="rounded-lg px-3 py-2 font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900">Anuluj</button>
+            <button type="button" onClick={() => void syncWithGoogleDocs()} disabled={isSyncingGoogleDocs} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">Dopisz notatkę</button>
+          </div>
+        </div>
+      )}
+
+      {googleSyncNotice && (
+        <div role={googleSyncNotice.type === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 rounded-xl border p-3 text-sm ${googleSyncNotice.type === 'success'
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+          : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'}`}>
+          <span className="flex min-w-0 items-start gap-2 break-words">
+            {googleSyncNotice.type === 'success' && <CheckCircle2 size={17} className="mt-0.5 shrink-0" />}
+            {googleSyncNotice.message}
+          </span>
+          <button type="button" onClick={() => setGoogleSyncNotice(null)} aria-label="Zamknij komunikat" className="shrink-0 rounded p-1 hover:bg-black/5 dark:hover:bg-white/10"><X size={16} /></button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
         {/* LEFT COLUMN: FLOW */}
@@ -991,6 +1043,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
               <Mail className="text-indigo-500" size={18} />
               <h3 className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-sm">{'Szablon wiadomo\u015bci E-mail'}</h3>
             </div>
+            {copyError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{copyError}</p>}
             
             <div className="grid grid-cols-1 gap-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
