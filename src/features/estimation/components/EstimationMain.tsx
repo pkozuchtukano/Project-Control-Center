@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import type { Project, Estimation, OrderProtocolFlow, OrderProtocolStep } from '../../../types';
-import { FileSpreadsheet, Loader2, Calculator, Save, Copy, RotateCcw, Mail, Edit2, Plus, Trash2, ArrowUp, ArrowDown, CheckCircle2, X, ExternalLink, ListChecks, ChevronLeft, ChevronRight } from 'lucide-react';
+import { FileSpreadsheet, Loader2, Calculator, Save, Copy, RotateCcw, Mail, Edit2, Plus, Trash2, ArrowUp, ArrowDown, CheckCircle2, X, ListChecks, ChevronLeft, ChevronRight } from 'lucide-react';
 import { EstimationTable } from './EstimationTable';
 import { ScheduleManager } from './ScheduleManager';
 import { EmailTemplateSection, EstimationVariablesSection } from './EmailTemplateSection';
 import { createDefaultEstimation, formatEstimationToHTML, formatScheduleToHTML, resolveEstimationTemplate } from '../services/EstimationService';
 import { exportEstimationToExcel } from '../services/estimationExcelService';
 import { ProjectLinksDropdown } from '../../project-links/components/ProjectLinksMain';
+import { FlowStepLink } from '../../../components/FlowStepLink';
 
 interface EstimationMainProps {
   project: Project | null;
@@ -585,17 +586,7 @@ export const EstimationMain: React.FC<EstimationMainProps> = ({ project }) => {
                           <p className={`whitespace-pre-wrap text-sm leading-6 ${isCompleted ? 'text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-200'}`}>
                             {description || 'Brak opisu kroku.'}
                           </p>
-                          {linkUrl && (
-                            <a
-                              href={linkUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex max-w-full items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
-                            >
-                              <ExternalLink size={15} className="shrink-0" />
-                              <span className="truncate">{linkLabel || linkUrl}</span>
-                            </a>
-                          )}
+                          <FlowStepLink url={linkUrl} label={linkLabel || linkUrl} />
                         </div>
                         <label
                           className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-all ${

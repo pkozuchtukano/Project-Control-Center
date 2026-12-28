@@ -1,12 +1,14 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Users, FileText, Send, CheckCircle2, Trash2, Loader2, FileDown, Sparkles, LogIn, LogOut, Key, ChevronUp, ChevronDown, Mail, Copy, Edit2, Plus, X, ArrowUp, ArrowDown, ExternalLink } from 'lucide-react';
+import { Users, FileText, Send, CheckCircle2, Trash2, Loader2, FileDown, Sparkles, LogIn, LogOut, Key, ChevronUp, ChevronDown, Mail, Copy, Edit2, Plus, X, ArrowUp, ArrowDown } from 'lucide-react';
 import type { Project, MeetingNoteData, Stakeholder, OrderProtocolFlow, OrderProtocolStep } from '../../../types';
 import { format } from 'date-fns';
 import { exportNoteToWord } from '../services/wordExportService';
 import { parseGoogleNoteBlocks } from '../services/noteTables';
+import { buildAttendanceClipboard } from '../services/attendanceClipboard';
 import { parseDateVariable } from '../../../utils/dateParsing';
-import { copyPlainText } from '../../../utils/clipboard';
+import { copyHtml, copyPlainText } from '../../../utils/clipboard';
 import { ProjectLinksDropdown } from '../../project-links/components/ProjectLinksMain';
+import { FlowStepLink } from '../../../components/FlowStepLink';
 import { Editor } from './Editor';
 import './MeetingNotesMain.css';
 
@@ -145,6 +147,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const [googleAuth, setGoogleAuth] = useState<{ isAuthenticated: boolean, hasCredentials: boolean }>({ isAuthenticated: false, hasCredentials: false });
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const [attendanceCopyFeedback, setAttendanceCopyFeedback] = useState<{ clipboard: NonNullable<ReturnType<typeof buildAttendanceClipboard>>; status: 'success' | 'error' } | null>(null);
   const [confirmGoogleSync, setConfirmGoogleSync] = useState(false);
   const [isSyncingGoogleDocs, setIsSyncingGoogleDocs] = useState(false);
   const [googleSyncNotice, setGoogleSyncNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -157,9 +160,15 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const shouldFocusEditorAfterResetRef = useRef(false);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const attendanceCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const googleSyncInProgress = useRef(false);
 
   useEffect(() => () => clearTimeout(copyFeedbackTimer.current), []);
+  useEffect(() => () => clearTimeout(attendanceCopyTimer.current), []);
+
+  const attendanceClipboard = useMemo(() => buildAttendanceClipboard(data.stakeholders), [data.stakeholders]);
+  const currentAttendanceFeedback = attendanceCopyFeedback?.clipboard === attendanceClipboard ? attendanceCopyFeedback : null;
+  const attendanceCopyStatus = currentAttendanceFeedback?.status;
 
   // Load data
   useEffect(() => {
@@ -663,6 +672,22 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
     }
   };
 
+  const handleCopyAttendance = async () => {
+    if (!attendanceClipboard) return;
+    clearTimeout(attendanceCopyTimer.current);
+    setAttendanceCopyFeedback(null);
+    try {
+      await copyHtml(attendanceClipboard, window.electron, navigator.clipboard);
+      clearTimeout(attendanceCopyTimer.current);
+      setAttendanceCopyFeedback({ clipboard: attendanceClipboard, status: 'success' });
+      attendanceCopyTimer.current = setTimeout(() => setAttendanceCopyFeedback(null), 2000);
+    } catch (error) {
+      console.error('Nie udało się skopiować listy obecności:', error);
+      clearTimeout(attendanceCopyTimer.current);
+      setAttendanceCopyFeedback({ clipboard: attendanceClipboard, status: 'error' });
+    }
+  };
+
   const updateEmailTemplate = (updates: Partial<NonNullable<MeetingNoteData['emailTemplate']>>) => {
     setData(prev => ({
       ...prev,
@@ -949,16 +974,8 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
                         </div>
 
                         <div className={`min-w-0 flex-1 ${isCompleted ? 'space-y-0' : 'space-y-3'}`}>
-                          {!isCompleted && resolvedLinkUrl && (
-                            <a
-                              href={resolvedLinkUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition"
-                            >
-                              <ExternalLink size={15} />
-                              <span className="truncate">{replaceVariables(step.linkLabel || step.linkUrl || '') || 'Otwórz link'}</span>
-                            </a>
+                          {!isCompleted && (
+                            <FlowStepLink url={resolvedLinkUrl} label={replaceVariables(step.linkLabel || step.linkUrl || '') || 'Otwórz link'} />
                           )}
                           <div className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
                             Krok {index + 1}
@@ -968,17 +985,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
                               <p className="text-sm leading-6 text-gray-600 dark:text-gray-300 truncate">
                                 {replaceVariables(step.description || '') || 'Brak opisu kroku.'}
                               </p>
-                              {resolvedLinkUrl && (
-                                <a
-                                  href={resolvedLinkUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition"
-                                >
-                                  <ExternalLink size={12} />
-                                  <span>{replaceVariables(step.linkLabel || step.linkUrl || '') || 'Link'}</span>
-                                </a>
-                              )}
+                              <FlowStepLink url={resolvedLinkUrl} label={replaceVariables(step.linkLabel || step.linkUrl || '') || 'Link'} compact />
                             </div>
                           ) : (
                             <p className="text-sm leading-6 text-gray-700 dark:text-gray-200 whitespace-pre-wrap">
@@ -1216,10 +1223,25 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
         {/* RIGHT COLUMN: STAKEHOLDERS & INFO */}
         <div className="space-y-6">
           <div className="pcc-card-compact">
-            <div className="flex items-center gap-2 mb-4">
-              <Users className="text-indigo-500" size={18} />
-              <h3 className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-sm">Lista obecności</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="flex items-center gap-2">
+                <Users className="text-indigo-500 shrink-0" size={18} />
+                <h3 className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-sm">Lista obecności</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyAttendance()}
+                disabled={!attendanceClipboard}
+                title={attendanceClipboard ? 'Kopiuj obecne osoby w grupach Zamawiający i Wykonawca' : 'Zaznacz osoby na liście obecności'}
+                aria-label="Kopiuj listę obecności"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+              >
+                {attendanceCopyStatus === 'success' ? <CheckCircle2 size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                {attendanceCopyStatus === 'success' ? 'Skopiowano' : 'Kopiuj'}
+              </button>
             </div>
+            <span role="status" className="sr-only">{currentAttendanceFeedback?.status === 'success' ? 'Skopiowano listę obecności' : ''}</span>
+            {currentAttendanceFeedback?.status === 'error' && <p role="alert" className="mb-3 text-xs text-red-600 dark:text-red-400">Nie udało się skopiować listy obecności. Spróbuj ponownie.</p>}
             
             <div className="space-y-4">
               {data.stakeholders.length === 0 ? (

@@ -9,7 +9,7 @@ import Link from '@tiptap/extension-link';
 import Mention from '@tiptap/extension-mention';
 import { getSuggestionParams } from './suggestion';
 import { tableExtensions } from './tableExtensions';
-import { pasteMarkdownTable } from './tablePaste';
+import { pasteTextTable } from './tablePaste';
 import { getTableContextSelection, getTableSelection } from './tableActions';
 import { TableContextMenu, type TableContextTarget } from './TableContextMenu';
 import {
@@ -129,7 +129,7 @@ export const Editor = ({
     editable: true,
     editorProps: {
       attributes: { style: `min-height: ${minHeight}px` },
-      handlePaste: pasteMarkdownTable,
+      handlePaste: pasteTextTable,
     },
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML());

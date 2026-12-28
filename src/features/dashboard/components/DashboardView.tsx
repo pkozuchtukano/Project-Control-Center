@@ -98,6 +98,7 @@ import {
   saveDashboardLastSyncDate,
 } from '../../../utils/appCalculations';
 import { YouTrackTab } from '../../../components/YouTrackTab';
+import { FlowStepLink } from '../../../components/FlowStepLink';
 import { WorkRegistryMain } from '../../work-registry/components/WorkRegistryMain';
 import { useWorkRegistry } from '../../work-registry/hooks/useWorkRegistry';
 import { exportOrdersToExcel, importOrdersFromExcel } from '../../work-registry/services/excelService';
@@ -3870,20 +3871,6 @@ const OrderProtocolFlowModal = ({
     }
   };
 
-  const handleOpenExternal = async (url: string) => {
-    const trimmedUrl = url.trim();
-    if (!trimmedUrl) return;
-
-    const normalizedUrl = /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmedUrl) ? trimmedUrl : `https://${trimmedUrl}`;
-
-    if (window.electron?.openExternal) {
-      await window.electron.openExternal(normalizedUrl);
-      return;
-    }
-
-    window.open(normalizedUrl, '_blank', 'noopener,noreferrer');
-  };
-
   const updateProjectEmailTemplate = (updates: Partial<EmailTemplate>) => {
     setEmailTemplateData(prev => createOrderEmailTemplateData(order.projectId, protocolType, {
       ...(prev || { projectId: order.projectId }),
@@ -4239,31 +4226,15 @@ const OrderProtocolFlowModal = ({
                           {index + 1}
                         </div>
                         <div className={`min-w-0 flex-1 ${isCompleted ? 'space-y-0' : 'space-y-3'}`}>
-                          {!isCompleted && resolvedLinkUrl && (
-                            <button
-                              type="button"
-                              onClick={() => void handleOpenExternal(resolvedLinkUrl)}
-                              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition"
-                            >
-                              <ExternalLink size={15} />
-                              <span className="truncate">{resolvedLinkLabel || 'Otwórz link'}</span>
-                            </button>
+                          {!isCompleted && (
+                            <FlowStepLink url={resolvedLinkUrl} label={resolvedLinkLabel || 'Otwórz link'} openExternally />
                           )}
                           {isCompleted ? (
                             <div className="flex items-center gap-3 min-w-0">
                               <p className="text-sm leading-6 text-gray-600 dark:text-gray-300 truncate">
                                 {resolvedDescription || 'Brak opisu kroku.'}
                               </p>
-                              {resolvedLinkUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleOpenExternal(resolvedLinkUrl)}
-                                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition"
-                                >
-                                  <ExternalLink size={12} />
-                                  <span>{resolvedLinkLabel || 'Link'}</span>
-                                </button>
-                              )}
+                              <FlowStepLink url={resolvedLinkUrl} label={resolvedLinkLabel || 'Link'} compact openExternally />
                             </div>
                           ) : (
                             <p className="text-sm leading-6 text-gray-700 dark:text-gray-200 whitespace-pre-wrap">
@@ -4768,7 +4739,7 @@ const OrderCreateEditFlowPanel = ({
           const description = resolveOrderProtocolTemplate(step.description || '', order, project, 'PP');
           const linkLabel = resolveOrderProtocolTemplate(step.linkLabel || '', order, project, 'PP');
           const linkUrl = resolveOrderProtocolTemplate(step.linkUrl || '', order, project, 'PP');
-          return <div key={step.id} className={`rounded-2xl border shadow-sm transition-all ${completed ? 'border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-800/60 dark:bg-emerald-900/10' : 'border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40'}`}><div className="flex items-start gap-3"><div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${completed ? 'bg-emerald-600' : 'bg-indigo-600'}`}>{index + 1}</div><div className="min-w-0 flex-1 space-y-2"><div className="text-xs font-bold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">Krok {index + 1}</div><p className={`whitespace-pre-wrap text-sm leading-6 ${completed ? 'text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-200'}`}>{description ? renderResolvedTemplateWithHighlightedValues(step.description || '', order, project, 'PP') : 'Brak opisu kroku.'}</p>{linkUrl && <a href={linkUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300"><ExternalLink size={15} className="shrink-0" /><span className="truncate">{linkLabel || linkUrl}</span></a>}</div><label className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-all ${completed ? 'border-emerald-300 bg-emerald-100 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' : 'border-gray-200 bg-white text-gray-400 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-500 dark:hover:border-emerald-700 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-300'}`} title="Wykonane"><input type="checkbox" checked={completed} onChange={(event) => void handleToggleCompleted(step.id, event.target.checked)} disabled={isSaving} className="sr-only" /><CheckCircle size={18} className={completed ? '' : 'opacity-55'} /></label></div></div>;
+          return <div key={step.id} className={`rounded-2xl border shadow-sm transition-all ${completed ? 'border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-800/60 dark:bg-emerald-900/10' : 'border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40'}`}><div className="flex items-start gap-3"><div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${completed ? 'bg-emerald-600' : 'bg-indigo-600'}`}>{index + 1}</div><div className="min-w-0 flex-1 space-y-2"><div className="text-xs font-bold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">Krok {index + 1}</div><p className={`whitespace-pre-wrap text-sm leading-6 ${completed ? 'text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-200'}`}>{description ? renderResolvedTemplateWithHighlightedValues(step.description || '', order, project, 'PP') : 'Brak opisu kroku.'}</p><FlowStepLink url={linkUrl} label={linkLabel || linkUrl} /></div><label className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-all ${completed ? 'border-emerald-300 bg-emerald-100 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' : 'border-gray-200 bg-white text-gray-400 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-500 dark:hover:border-emerald-700 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-300'}`} title="Wykonane"><input type="checkbox" checked={completed} onChange={(event) => void handleToggleCompleted(step.id, event.target.checked)} disabled={isSaving} className="sr-only" /><CheckCircle size={18} className={completed ? '' : 'opacity-55'} /></label></div></div>;
         }) : <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-center dark:border-gray-700 dark:bg-gray-900/40"><p className="text-sm font-medium text-gray-600 dark:text-gray-300">Flow zlecenia jest puste.</p><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{'W\u0142\u0105cz edycj\u0119 i dodaj kroki procesu zlecenia.'}</p></div>}
       </div>
     </aside>
@@ -7748,20 +7719,6 @@ const MaintenanceSettlementFlowModal = ({
     }
   };
 
-  const handleOpenExternal = async (url: string) => {
-    const trimmedUrl = url.trim();
-    if (!trimmedUrl) return;
-
-    const normalizedUrl = /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmedUrl) ? trimmedUrl : `https://${trimmedUrl}`;
-
-    if (window.electron?.openExternal) {
-      await window.electron.openExternal(normalizedUrl);
-      return;
-    }
-
-    window.open(normalizedUrl, '_blank', 'noopener,noreferrer');
-  };
-
   const updateProjectEmailTemplate = (updates: Partial<EmailTemplate>) => {
     const createTemplateData = mode === 'invoice'
       ? createMaintenanceInvoiceEmailTemplateData
@@ -8012,31 +7969,15 @@ const MaintenanceSettlementFlowModal = ({
                           {index + 1}
                         </div>
                         <div className={`min-w-0 flex-1 ${isCompleted ? 'space-y-0' : 'space-y-3'}`}>
-                          {!isCompleted && resolvedLinkUrl && (
-                            <button
-                              type="button"
-                              onClick={() => void handleOpenExternal(resolvedLinkUrl)}
-                              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition"
-                            >
-                              <ExternalLink size={15} />
-                              <span className="truncate">{resolvedLinkLabel || 'Otwórz link'}</span>
-                            </button>
+                          {!isCompleted && (
+                            <FlowStepLink url={resolvedLinkUrl} label={resolvedLinkLabel || 'Otwórz link'} openExternally />
                           )}
                           {isCompleted ? (
                             <div className="flex items-center gap-3 min-w-0">
                               <p className="text-sm leading-6 text-gray-600 dark:text-gray-300 truncate">
                                 {resolvedDescription || 'Brak opisu kroku.'}
                               </p>
-                              {resolvedLinkUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleOpenExternal(resolvedLinkUrl)}
-                                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition"
-                                >
-                                  <ExternalLink size={12} />
-                                  <span>{resolvedLinkLabel || 'Link'}</span>
-                                </button>
-                              )}
+                              <FlowStepLink url={resolvedLinkUrl} label={resolvedLinkLabel || 'Link'} compact openExternally />
                             </div>
                           ) : (
                             <p className="text-sm leading-6 text-gray-700 dark:text-gray-200 whitespace-pre-wrap">

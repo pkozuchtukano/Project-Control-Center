@@ -1953,6 +1953,12 @@ ipcMain.handle('write-clipboard-text', (_, text: string) => {
     return { success: true };
 });
 
+ipcMain.handle('write-clipboard-rtf', (_, payload: { rtf: string; text: string }) => {
+    if (typeof payload?.rtf !== 'string' || typeof payload?.text !== 'string') throw new Error('Nieprawidłowa treść schowka RTF.');
+    electron.clipboard.write({ rtf: payload.rtf, text: payload.text });
+    return { success: true };
+});
+
 ipcMain.handle('write-clipboard-html', async (_, payload: { html: string; text?: string; imageDataUrl?: string }) => {
     try {
         const { clipboard } = electron;

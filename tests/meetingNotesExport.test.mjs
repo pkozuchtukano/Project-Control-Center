@@ -6,7 +6,7 @@ import { Document, Packer } from 'docx';
 import { parseHtmlToDocx } from '../src/features/meeting-notes/services/noteWordContent.ts';
 import { parseGoogleNoteBlocks } from '../src/features/meeting-notes/services/noteTables.ts';
 import { appendGoogleNote, buildGoogleNoteScaffold, buildGoogleTableFillRequests } from '../electron/googleNoteExport.ts';
-import { renderPastedMarkdownTable } from '../src/features/meeting-notes/components/tablePaste.ts';
+import { renderPastedTable } from '../src/features/meeting-notes/components/tablePaste.ts';
 
 // The renderer has a native browser DOMParser. Wrap the existing XML DOM dependency
 // for the well-formed Tiptap HTML used in these offline tests.
@@ -19,7 +19,7 @@ globalThis.DOMParser = class {
 
 const headers = ['Lp.', 'Zadeklarowane działanie', 'Osoba odpowiedzialna', 'Strona', 'Termin'];
 const rows = Array.from({ length: 13 }, (_, i) => [`${i + 1}.`, `Przygotowanie dokumentacji i przekazanie informacji ${i + 1}`, 'Nie wskazano', 'Wykonawca', '07.12.2026, po 14:00 [?]']);
-const html = renderPastedMarkdownTable([
+const html = renderPastedTable([
   '### Zobowiązania i zadeklarowane terminy', '', `| ${headers.join(' | ')} |`, '| --- | --- | --- | --- | --- |',
   ...rows.map(row => `| ${row.join(' | ')} |`), '', '### KONIEC TABELA',
 ].join('\n'));
