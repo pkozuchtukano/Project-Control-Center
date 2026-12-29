@@ -146,7 +146,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [googleAuth, setGoogleAuth] = useState<{ isAuthenticated: boolean, hasCredentials: boolean }>({ isAuthenticated: false, hasCredentials: false });
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<{ id: string; message: string } | null>(null);
   const [attendanceCopyFeedback, setAttendanceCopyFeedback] = useState<{ clipboard: NonNullable<ReturnType<typeof buildAttendanceClipboard>>; status: 'success' | 'error' } | null>(null);
   const [confirmGoogleSync, setConfirmGoogleSync] = useState(false);
   const [isSyncingGoogleDocs, setIsSyncingGoogleDocs] = useState(false);
@@ -656,21 +656,22 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
     setEditorResetKey((current) => current + 1);
   };
 
-  const handleCopyEmailField = async (text: string, id: string) => {
-    const processed = replaceVariables(text);
+  const handleCopyField = async (text: string, id: string) => {
     clearTimeout(copyFeedbackTimer.current);
     setCopiedField(null);
     setCopyError(null);
     try {
-      await copyPlainText(processed, window.electron, navigator.clipboard);
+      await copyPlainText(text, window.electron, navigator.clipboard);
       clearTimeout(copyFeedbackTimer.current);
       setCopiedField(id);
       copyFeedbackTimer.current = setTimeout(() => setCopiedField(null), 2000);
     } catch (error) {
-      console.error('Nie udało się skopiować szablonu wiadomości:', error);
-      setCopyError('Nie udało się skopiować tekstu. Spróbuj ponownie.');
+      console.error('Nie udało się skopiować pola:', error);
+      setCopyError({ id, message: 'Nie udało się skopiować tekstu. Spróbuj ponownie.' });
     }
   };
+
+  const handleCopyEmailField = (text: string, id: string) => handleCopyField(replaceVariables(text), id);
 
   const handleCopyAttendance = async () => {
     if (!attendanceClipboard) return;
@@ -1050,7 +1051,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
               <Mail className="text-indigo-500" size={18} />
               <h3 className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-sm">{'Szablon wiadomo\u015bci E-mail'}</h3>
             </div>
-            {copyError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{copyError}</p>}
+            {copyError && !copyError.id.startsWith('variable:') && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{copyError.message}</p>}
             
             <div className="grid grid-cols-1 gap-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1184,10 +1185,26 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
                 {detectedVariables.map(v => {
                   const isDate = parseDateVariable(v) !== null;
                   const value = data.variables?.[v] || '';
+                  const copyId = `variable:${v}`;
                   
                   return (
                     <div key={v} className="flex flex-col gap-1.5">
-                      <label className="meeting-notes-label text-[10px] font-bold text-amber-600/70 dark:text-amber-500/70 uppercase tracking-widest px-1">{v}</label>
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <label className="meeting-notes-label text-[10px] font-bold text-amber-600/70 dark:text-amber-500/70 uppercase tracking-widest">{v}</label>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span role="status" className="sr-only">{copiedField === copyId ? `Skopiowano wartość: ${v}` : ''}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyField(value, copyId)}
+                            disabled={!value}
+                            title={copiedField === copyId ? 'Skopiowano!' : `Kopiuj wartość: ${v}`}
+                            aria-label={`Kopiuj wartość: ${v}`}
+                            className="inline-flex items-center justify-center rounded-md p-1.5 text-gray-500 hover:bg-gray-200 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-indigo-300"
+                          >
+                            {copiedField === copyId ? <CheckCircle2 size={16} className="text-emerald-500" /> : <Copy size={16} />}
+                          </button>
+                        </div>
+                      </div>
                       {isDate ? (
                         <input
                           type="date"
@@ -1212,6 +1229,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
                           className="w-full bg-white dark:bg-gray-800 border-amber-200/50 dark:border-amber-900/50 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-amber-400 dark:text-white transition"
                         />
                       )}
+                      {copyError?.id === copyId && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{copyError.message}</span>}
                     </div>
                   );
                 })}

@@ -29,6 +29,18 @@ test('a browser-only session can still use the web clipboard', async () => {
   assert.deepEqual(copied, ['Temat spotkania']);
 });
 
+test('template variable values are copied literally, including formatted dates and times', async () => {
+  const values = ['22.12.2026', '13:30', '05.01.2027', '  {{data}}  '];
+  const nativeCopies = [];
+  const browserCopies = [];
+  for (const value of values) {
+    await copyPlainText(value, { writeClipboardText: async text => { nativeCopies.push(text); return { success: true }; } }, undefined);
+    await copyPlainText(value, undefined, { writeText: async text => { browserCopies.push(text); } });
+  }
+  assert.deepEqual(nativeCopies, values);
+  assert.deepEqual(browserCopies, values);
+});
+
 test('a failed native clipboard write is not reported as successful', async () => {
   let browserCalls = 0;
   const browser = { writeText: async () => { browserCalls++; } };
