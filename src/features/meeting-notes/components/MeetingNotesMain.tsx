@@ -1,8 +1,9 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Users, FileText, Send, CheckCircle2, Trash2, Loader2, FileDown, Sparkles, LogIn, LogOut, Key, ChevronUp, ChevronDown, Mail, Copy, Edit2, Plus, X, ArrowUp, ArrowDown } from 'lucide-react';
-import type { Project, MeetingNoteData, Stakeholder, OrderProtocolFlow, OrderProtocolStep } from '../../../types';
+import { Users, FileText, Send, CheckCircle2, Trash2, Loader2, FileDown, Sparkles, LogIn, LogOut, Key, ChevronUp, ChevronDown, Mail, Copy, Edit2, Plus, X, ArrowUp, ArrowDown, FolderOpen, Save } from 'lucide-react';
+import type { Project, MeetingNoteData, MeetingNoteWordDraft, Stakeholder, OrderProtocolFlow, OrderProtocolStep } from '../../../types';
 import { format } from 'date-fns';
 import { exportNoteToWord } from '../services/wordExportService';
+import { importWordDocument, buildWordDocument } from '../services/wordDocument';
 import { parseGoogleNoteBlocks } from '../services/noteTables';
 import { buildAttendanceClipboard } from '../services/attendanceClipboard';
 import { parseDateVariable } from '../../../utils/dateParsing';
@@ -82,12 +83,12 @@ const normalizeMeetingNotesFlow = (flow?: OrderProtocolFlow | null): OrderProtoc
   updatedAt: flow?.updatedAt,
 });
 
-const extractTemplateVariables = (meetingNoteData: MeetingNoteData, steps?: OrderProtocolStep[]) => {
+const extractTemplateVariables = (meetingNoteData: MeetingNoteData, steps?: OrderProtocolStep[], content = meetingNoteData.content) => {
   const emailTemplate = meetingNoteData.emailTemplate || { to: '', cc: '', subject: '', body: '' };
   const flowSteps = steps || meetingNoteData.flow?.steps || [];
   const text = [
     meetingNoteData.titleTemplate,
-    meetingNoteData.content,
+    content,
     emailTemplate.to,
     emailTemplate.cc,
     emailTemplate.subject,
@@ -157,6 +158,40 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const [isFlowEditMode, setIsFlowEditMode] = useState(false);
   const [draftFlowSteps, setDraftFlowSteps] = useState<OrderProtocolStep[]>([]);
   const [editorResetKey, setEditorResetKey] = useState(0);
+  const [wordBusy, setWordBusy] = useState(false);
+  const [wordNotice, setWordNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const wordOperation = useRef(false);
+  const [wordDraft, setWordDraft] = useState<MeetingNoteWordDraft>();
+  const [wordDraftLoading, setWordDraftLoading] = useState(true);
+  const latestWordDraftRef = useRef<MeetingNoteWordDraft | undefined>(undefined);
+  const lastPersistedWordDraftRef = useRef<MeetingNoteWordDraft | undefined>(undefined);
+  const wordDraftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const activeContent = wordDraft?.content ?? data.content;
+  const wordDirty = !!wordDraft && wordDraft.content !== wordDraft.savedContent;
+  // The working copy is kept locally in the Electron profile, never in the shared project database.
+  const persistWordDraft = useCallback(async (draft?: MeetingNoteWordDraft) => {
+    const api = window.electron;
+    if (!api?.saveNoteWordDraft) return;
+    try { await api.saveNoteWordDraft(project.id, draft); lastPersistedWordDraftRef.current = draft; }
+    catch (error) { setWordNotice({ type: 'error', message: `Nie udało się zapisać lokalnego szkicu Word: ${error}` }); }
+  }, [project.id]);
+  useEffect(() => {
+    let mounted = true;
+    const api = window.electron;
+    if (!api?.loadNoteWordDraft) { setWordDraftLoading(false); return; }
+    void api.loadNoteWordDraft(project.id).then(draft => {
+      if (!mounted) return;
+      lastPersistedWordDraftRef.current = draft;
+      latestWordDraftRef.current = draft;
+      setWordDraft(draft);
+    }).catch(error => { if (mounted) setWordNotice({ type: 'error', message: `Nie udało się wczytać lokalnego szkicu Word: ${error}` }); })
+      .finally(() => { if (mounted) setWordDraftLoading(false); });
+    return () => {
+      mounted = false;
+      clearTimeout(wordDraftTimer.current);
+      if (latestWordDraftRef.current !== lastPersistedWordDraftRef.current) void persistWordDraft(latestWordDraftRef.current);
+    };
+  }, [project.id, persistWordDraft]);
   const shouldFocusEditorAfterResetRef = useRef(false);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -269,8 +304,8 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   const completedStepIds = normalizedFlow.completedStepIds || [];
   const flowStepsForVariables = isFlowEditMode ? draftFlowSteps : persistedSteps;
   const detectedVariables = useMemo(() => {
-    return extractTemplateVariables(data, flowStepsForVariables);
-  }, [data, flowStepsForVariables]);
+    return extractTemplateVariables(data, flowStepsForVariables, activeContent);
+  }, [data, flowStepsForVariables, activeContent]);
 
   useEffect(() => {
     if (!isFlowEditMode) {
@@ -294,7 +329,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   };
 
   const resolveMeetingNotesContent = () => {
-    return replaceVariables(data.content);
+    return replaceVariables(activeContent);
   };
 
   // Auto-fill dates for templates
@@ -453,7 +488,84 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   };
 
   const handleEditorChange = (content: string) => {
-    setData(prev => ({ ...prev, content }));
+    const current = latestWordDraftRef.current;
+    if (!current) { setData(prev => ({ ...prev, content })); return; }
+    const next = { ...current, content };
+    latestWordDraftRef.current = next;
+    setWordDraft(next);
+    clearTimeout(wordDraftTimer.current);
+    wordDraftTimer.current = setTimeout(() => { void persistWordDraft(next); }, 750);
+  };
+  const commitWordDraft = (nextDraft?: MeetingNoteWordDraft) => {
+    latestWordDraftRef.current = nextDraft;
+    setWordDraft(nextDraft);
+    clearTimeout(wordDraftTimer.current);
+    void persistWordDraft(nextDraft);
+  };
+  const canLeaveWord = () => !wordDirty || confirm('Dokument Word ma niezapisane zmiany. Czy odrzucić te zmiany? Oryginalny plik nie zostanie zmieniony.');
+  const runWordOperation = async (operation: () => Promise<void>) => {
+    if (wordOperation.current) return;
+    wordOperation.current = true;
+    setWordBusy(true);
+    setWordNotice(null);
+    try { await operation(); }
+    catch (error) { setWordNotice({ type: 'error', message: error instanceof Error ? error.message : String(error) }); }
+    finally { wordOperation.current = false; setWordBusy(false); }
+  };
+  const openWord = () => {
+    const api = window.electron;
+    if (!api?.openNoteWord || wordOperation.current || !canLeaveWord()) return;
+    void runWordOperation(async () => {
+      const selected = await api.openNoteWord();
+      if (!selected) return;
+      try {
+        const content = await importWordDocument(selected.bytes);
+        if (wordDraft) await api.closeNoteWord(wordDraft.id);
+        commitWordDraft({ id: selected.id, filePath: selected.filePath, fingerprint: selected.fingerprint, content, savedContent: content });
+        setEditorResetKey(key => key + 1);
+        shouldFocusEditorAfterResetRef.current = true;
+      } catch (error) { await api.closeNoteWord(selected.id); throw error; }
+    });
+  };
+  const closeWord = () => {
+    if (!wordDraft || wordOperation.current || !canLeaveWord()) return;
+    void window.electron?.closeNoteWord(wordDraft.id);
+    commitWordDraft(undefined);
+    setWordNotice(null);
+    setEditorResetKey(key => key + 1);
+  };
+  const saveWord = () => {
+    const api = window.electron;
+    if (!api?.saveNoteWord || !wordDraft || !wordDirty || wordOperation.current) return;
+    if (!wordDraft.converted && !confirm('Zapisać zmiany w tym samym pliku Word? Edytor PCC odtwarza treść i podstawowe formatowanie, zachowując ustawienia sekcji, nagłówki i stopki. Wygląd tekstu i podział stron mogą się różnić. Przed zapisem utworzy kopię oryginału.')) return;
+    void runWordOperation(async () => {
+      let id = wordDraft.id;
+      if (!await api.canSaveNoteWord(id, wordDraft.fingerprint)) {
+        // After application restart, the native file chooser must authorize access again.
+        const selected = await api.openNoteWord();
+        if (!selected) return;
+        if (selected.filePath !== wordDraft.filePath || selected.fingerprint !== wordDraft.fingerprint) {
+          await api.closeNoteWord(selected.id);
+          throw new Error('Wybierz dokładnie ten sam, niezmieniony plik Word. Możesz także zapisać treść jako nowy dokument.');
+        }
+        id = selected.id;
+      }
+      const bytes = await buildWordDocument(wordDraft.content);
+      const result = await api.saveNoteWord(id, wordDraft.fingerprint, bytes);
+      const latest = latestWordDraftRef.current;
+      if (latest?.id === wordDraft.id) commitWordDraft({ ...latest, id, fingerprint: result.fingerprint, savedContent: wordDraft.content, converted: true });
+      setWordNotice({ type: 'success', message: `Zapisano plik Word. Kopia poprzedniej wersji: ${result.backupPath}` });
+    });
+  };
+  const exportWordContent = () => {
+    const api = window.electron;
+    if (!api?.exportNoteWord || wordOperation.current) return;
+    void runWordOperation(async () => {
+      const bytes = await buildWordDocument(wordDraft ? activeContent : resolveMeetingNotesContent());
+      const name = wordDraft ? `${wordDraft.filePath.split(/[\\/]/).pop()?.replace(/\.docx$/i, '') || 'dokument'}-kopia.docx` : `${project.code}_Notatka.docx`;
+      const target = await api.exportNoteWord(name, bytes);
+      if (target) setWordNotice({ type: 'success', message: `Zapisano nowy dokument: ${target}` });
+    });
   };
 
   const moveStakeholder = (e: React.MouseEvent, id: string, direction: 'up' | 'down') => {
@@ -632,6 +744,8 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
   void handleCreateNewNote;
 
   const startNewNote = () => {
+    if (wordDraft) { closeWord(); return; }
+    if (wordOperation.current) return;
     setConfirmGoogleSync(false);
     setData(prev => {
       const currentFlow = normalizeMeetingNotesFlow(prev.flow);
@@ -699,7 +813,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
     }));
   };
 
-  if (isLoading) {
+  if (isLoading || wordDraftLoading) {
     return (
       <div className="flex items-center justify-center p-20">
         <Loader2 className="animate-spin text-indigo-500" size={40} />
@@ -726,12 +840,12 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
               {isSaving ? (
                 <>
                   <Loader2 size={12} className="animate-spin" />
-                  Zapisywanie...
+                  Zapisywanie notatki PCC...
                 </>
               ) : lastSaved ? (
                 <>
                   <CheckCircle2 size={12} className="text-emerald-500" />
-                  Zapisano: {format(lastSaved, 'HH:mm:ss')}
+                  Notatka PCC: {format(lastSaved, 'HH:mm:ss')}
                 </>
               ) : null}
               </div>
@@ -739,15 +853,18 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
 
             <button
               onClick={startNewNote}
+              disabled={wordBusy}
               className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900/40 rounded-xl text-sm font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition shadow-sm"
-              title="Nowa notatka"
+              title={wordDraft ? "Wróć do zwykłej notatki" : "Nowa notatka"}
             >
               <Plus size={18} />
-              Nowa notatka
+              {wordDraft ? "Wróć do notatki" : "Nowa notatka"}
             </button>
            
             <button
+              disabled={wordBusy}
               onClick={async () => {
+                if (wordDraft) { exportWordContent(); return; }
                 try {
                   await exportNoteToWord(project, {
                     ...data,
@@ -761,7 +878,7 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
             className="flex items-center gap-2 px-4 py-2.5 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-bold hover:bg-gray-50 dark:hover:bg-gray-700 transition shadow-sm"
           >
             <FileDown size={18} className="text-blue-500" />
-            Eksport do Word
+            {wordDraft ? "Eksport treści do nowego Worda" : "Eksport do Word"}
           </button>
           
           <button
@@ -1026,13 +1143,30 @@ export const MeetingNotesMain = ({ project, onGoogleAuthorizationRequired }: Mee
             </div>
           </section>
 
-          <section className="meeting-notes-editor order-4 space-y-2">
+          <section className="meeting-notes-editor order-4 space-y-2" onKeyDown={event => {
+            if (wordDraft && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveWord(); }
+          }}>
             <label className="meeting-notes-label text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest pl-1">Treść notatki</label>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+              <button type="button" onClick={openWord} disabled={wordBusy || !window.electron?.openNoteWord} className="flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"><FolderOpen size={17} /> Otwórz Word</button>
+              {wordDraft && <button type="button" onClick={saveWord} disabled={wordBusy || !wordDirty} className="flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"><Save size={17} /> Zapisz plik Word</button>}
+              <button type="button" onClick={exportWordContent} disabled={wordBusy || !window.electron?.exportNoteWord} className="flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"><FileDown size={17} /> {wordDraft ? 'Eksport kopii treści' : 'Eksport treści DOCX'}</button>
+              {wordDraft && <button type="button" onClick={closeWord} disabled={wordBusy} className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"><X size={16} /> Zamknij plik</button>}
+              {wordBusy && <Loader2 size={18} className="animate-spin text-indigo-500" />}
+              {wordDraft && <div className="w-full min-w-0 border-t border-gray-200 dark:border-gray-700 pt-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 font-semibold"><FileText size={16} className="text-blue-500" /><span className="break-all">{wordDraft.filePath.split(/[\\/]/).pop()}</span><span className={wordDirty ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>{wordDirty ? 'Niezapisane do pliku' : 'Zapisany w pliku'}</span></div>
+                <p className="mt-1 break-all text-xs text-gray-500" title={wordDraft.filePath}>{wordDraft.filePath}</p>
+                <p className="mt-1 text-xs text-gray-500">Edycja treści i podstawowego formatowania DOCX. Zapis dotyczy oryginalnego pliku; kopia bezpieczeństwa powstaje automatycznie. Nagłówki i stopki pozostają w pliku (nie są edytowane w PCC); wygląd tekstu i podział stron mogą się różnić.</p>
+              </div>}
+            </div>
+            {wordNotice && <p role={wordNotice.type === 'error' ? 'alert' : 'status'} className={`break-all rounded-lg px-3 py-2 text-sm ${wordNotice.type === 'error' ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'}`}>{wordNotice.message}</p>}
             <Editor
               key={`meeting-notes-editor-${editorResetKey}`}
               minHeight={460}
-              toolbar="selection"
-              content={data.content}
+              toolbar={wordDraft ? 'fixed' : 'selection'}
+              editable={!wordBusy}
+              wordMode={!!wordDraft}
+              content={activeContent}
               onChange={handleEditorChange}
               stakeholders={project.stakeholders}
               onEditorReady={(editor) => {

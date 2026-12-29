@@ -13,6 +13,9 @@ import { GoogleDocsService } from './googleDocsService.js';
 import type { AppendGoogleNoteData } from '../src/features/meeting-notes/services/noteTables';
 import { getEnvSettings } from './envConfig.js';
 import { createYouTrackAuth } from './youtrackAuth.js';
+import { NoteWordFiles } from './noteWordFiles.js';
+import { NoteWordDrafts } from './noteWordDrafts.js';
+import type { MeetingNoteWordDraft } from '../src/types.js';
 import { getMaintenanceTicketError } from '../src/features/maintenance-tickets/utils/ticketUtils.js';
 import type { MaintenanceTicket } from '../src/types.js';
 import type { ScheduledTask, DailyHub, DailySection, ScheduledTaskContentSource, ServiceObligation, ServiceTask, ServiceEvent, GeminiGenerateRequest, GeminiGenerateResponse, DailyAiAnalysis, PendingSettlementEntry, Procedure } from '../src/types.js';
@@ -4775,6 +4778,31 @@ const handleMainWindowCloseRequest = async () => {
         closePromptInProgress = false;
     }
 };
+
+// Word files are selected by the user; no renderer-provided path is accepted for overwriting.
+const noteWordFiles = new NoteWordFiles();
+const noteWordDrafts = new NoteWordDrafts(path.join(app.getPath('userData'), 'note-word-drafts'));
+ipcMain.handle('note-word-draft-load', (_, projectId: string) => noteWordDrafts.load(projectId));
+ipcMain.handle('note-word-draft-save', (_, projectId: string, draft?: MeetingNoteWordDraft) => noteWordDrafts.save(projectId, draft));
+ipcMain.handle('note-word-open', async (event) => {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, { title: 'Otwórz dokument Word', properties: ['openFile'], filters: [{ name: 'Dokument Word', extensions: ['docx'] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return noteWordFiles.open(event.sender.id, result.filePaths[0]);
+});
+ipcMain.handle('note-word-can-save', (event, id: string, hash: string) => noteWordFiles.canSave(event.sender.id, id, hash));
+ipcMain.handle('note-word-close', (event, id: string) => noteWordFiles.close(event.sender.id, id));
+ipcMain.handle('note-word-save', (event, id: string, hash: string, bytes: Uint8Array) => noteWordFiles.save(event.sender.id, id, hash, bytes));
+ipcMain.handle('note-word-export', async (_event, suggestedName: string, bytes: Uint8Array) => {
+    if (!mainWindow) return null;
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength < 4 || bytes.byteLength > 30 * 1024 * 1024 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('Nieprawidłowy dokument DOCX.');
+    const result = await dialog.showSaveDialog(mainWindow, { title: 'Zapisz nowy plik Word', defaultPath: path.basename(suggestedName), filters: [{ name: 'Dokument Word', extensions: ['docx'] }] });
+    if (result.canceled || !result.filePath) return null;
+    const target = result.filePath.toLowerCase().endsWith('.docx') ? result.filePath : `${result.filePath}.docx`;
+    // Export creates a new file, never bypasses the opened-file conflict checks.
+    try { await fs.writeFile(target, bytes, { flag: 'wx' }); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('Plik już istnieje. Wybierz inną nazwę, aby nie nadpisać dokumentu.'); throw error; }
+    return target;
+});
 
 ipcMain.handle('get-meeting-notes', async (_, projectId: string) => {
     try {

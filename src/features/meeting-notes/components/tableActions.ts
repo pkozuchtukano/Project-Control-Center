@@ -1,6 +1,6 @@
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state';
 import { Selection } from '@tiptap/pm/state';
-import type { Mark } from '@tiptap/pm/model';
+import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, CellSelection, cellAround, deleteColumn, deleteRow, isInTable, selectedRect, TableMap } from '@tiptap/pm/tables';
 
 /** Target the clicked cell rather than the previously active caret. Keep a selected rectangle
@@ -36,64 +36,110 @@ export function getTableSelection(state: EditorState) {
 }
 
 const numberingHeaders = new Set(['lp', 'liczbaporządkowa', 'liczbaporzadkowa']);
+const prefixedNumberingHeaders = new Set(['nr', 'numer']);
 
-function renumberTable(tr: Transaction, tablePos: number, insertedRow?: number): void {
-  const table = tr.doc.nodeAt(tablePos);
-  if (table?.type.spec.tableRole !== 'table') return;
+type NumberingHeader = { row: number; column: number; prefixRequired: boolean };
+const normalizedHeader = (text: string) => text.toLocaleLowerCase('pl-PL').replace(/[\s.]/g, '');
 
-  const map = TableMap.get(table);
-  let header: { row: number; column: number } | undefined;
+// Numbering is inferred only in explicitly labelled columns, not arbitrary task IDs.
+function findNumberingHeaders(table: ProseMirrorNode, map: TableMap): NumberingHeader[] {
+  const headers: NumberingHeader[] = [];
   let leadingRowsEmpty = true;
-  for (let row = 0; row < map.height && !header; row++) {
+  for (let row = 0; row < map.height; row++) {
     for (let column = 0; column < map.width; column++) {
+      if (headers.some(header => header.column === column)) continue;
       const position = map.map[row * map.width + column];
       const cell = table.nodeAt(position);
       if (!cell) continue;
       const rect = map.findCell(position);
-      if (rect.top === row && rect.bottom === row + 1 && rect.right - rect.left === 1 &&
-        (leadingRowsEmpty || cell.type.spec.tableRole === 'header_cell') &&
-        numberingHeaders.has(cell.textContent.toLocaleLowerCase('pl-PL').replace(/[\s.]/g, ''))) {
-        header = { row, column };
-        break;
+      if (rect.top !== row || rect.bottom !== row + 1 || rect.right - rect.left !== 1 ||
+        (!leadingRowsEmpty && cell.type.spec.tableRole !== 'header_cell')) continue;
+      const text = normalizedHeader(cell.textContent);
+      if (numberingHeaders.has(text) || prefixedNumberingHeaders.has(text)) {
+        headers.push({ row, column, prefixRequired: prefixedNumberingHeaders.has(text) });
       }
     }
     leadingRowsEmpty &&= !table.child(row).textContent.trim();
   }
-  if (!header || (insertedRow !== undefined && insertedRow <= header.row)) return;
+  return headers;
+}
 
-  let number = 0;
-  const numberCells: { row: number; from: number; to: number; current: string; suffix?: string; marks: readonly Mark[] }[] = [];
-  const edits: { from: number; to: number; text: string; marks: readonly Mark[] }[] = [];
+function ordinalCells(table: ProseMirrorNode, map: TableMap, header: NumberingHeader) {
+  const cells: { row: number; position: number; paragraph: ProseMirrorNode; match: RegExpExecArray | null }[] = [];
   for (let row = header.row + 1; row < map.height; row++) {
     const position = map.map[row * map.width + header.column];
     const cell = table.nodeAt(position);
     if (!cell) continue;
     const rect = map.findCell(position);
     const paragraph = cell.firstChild;
-
-    // Preserve merged cells, labels/totals and non-numeric identifiers unchanged.
+    // Never renumber merged cells or structured content.
     if (rect.top !== row || rect.bottom !== row + 1 || rect.right - rect.left !== 1 ||
       cell.childCount !== 1 || !paragraph?.isTextblock ||
       Array.from({ length: paragraph.childCount }, (_, index) => paragraph.child(index)).some(node => !node.isText)) continue;
+    const match = /^(\s*)([A-Za-z]?)(\d+)([.)]?)(\s*)$/.exec(paragraph.textContent);
+    cells.push({ row, position, paragraph, match });
+  }
+  return cells;
+}
 
-    const match = /^\s*\d+([.)]?)\s*$/.exec(paragraph.textContent);
-    // Only fill the new row; pre-existing blank cells or custom values remain untouched.
-    if (!match && !(row === insertedRow && paragraph.content.size === 0)) continue;
-    const from = tablePos + 1 + position + 2; // table content + cell opening + textblock opening
-    numberCells.push({ row, from, to: from + paragraph.content.size, current: paragraph.textContent,
-      suffix: match?.[1], marks: paragraph.firstChild?.marks ?? [] });
+function inferNumberingPrefix(cells: ReturnType<typeof ordinalCells>, prefixRequired: boolean): string | undefined {
+  const matches = cells.flatMap(cell => cell.match ? [cell.match] : []);
+  const prefix = matches[0]?.[2];
+  // Recognize a single consistent alphabetic series (A1, A2, ...), including gaps.
+  // With the more generic "Nr" header require an established sequence starting at 1,
+  // to avoid changing actual reference numbers such as A108 or A501.
+  if (prefix && matches.every(match => match[2] === prefix) &&
+    matches.every((match, index) => Number.isSafeInteger(Number(match[3])) && Number(match[3]) > 0 &&
+      (index === 0 || Number(match[3]) > Number(matches[index - 1][3]))) &&
+    (!prefixRequired || Number(matches[0][3]) === 1)) return prefix;
+  // Preserve the existing Lp. behavior for plain numeric ordinals only.
+  return prefixRequired ? undefined : '';
+}
+
+function renumberTable(tr: Transaction, tablePos: number, originalTable: ProseMirrorNode, insertedRow?: number): void {
+  const table = tr.doc.nodeAt(tablePos);
+  if (table?.type.spec.tableRole !== 'table') return;
+
+  const map = TableMap.get(table);
+  const originalMap = TableMap.get(originalTable);
+  const originalHeaders = findNumberingHeaders(originalTable, originalMap);
+  const edits: { from: number; to: number; text: string; marks: readonly Mark[] }[] = [];
+
+  for (const header of findNumberingHeaders(table, map)) {
+    if (insertedRow !== undefined && insertedRow <= header.row) continue;
+    const originalHeader = originalHeaders.find(candidate => candidate.column === header.column && candidate.prefixRequired === header.prefixRequired);
+    if (!originalHeader) continue;
+    // Infer the prefix before the operation: deleting the first or last numbered row
+    // must not change the recognized notation of the remaining series.
+    const prefix = inferNumberingPrefix(ordinalCells(originalTable, originalMap, originalHeader), header.prefixRequired);
+    if (prefix === undefined) continue;
+
+    const numberCells = ordinalCells(table, map, header).filter(cell => cell.match?.[2] === prefix ||
+      (cell.row === insertedRow && cell.paragraph.content.size === 0));
+    let number = 0;
+    for (const cell of numberCells) {
+      const { paragraph, match } = cell;
+      const from = tablePos + 1 + cell.position + 2;
+      const next = String(++number);
+      if (match) {
+        // Replace only the digits. Keep the letter, punctuation, surrounding spaces,
+        // and their independent formatting exactly as they were.
+        if (match[3] === next) continue;
+        const offset = match[1].length + match[2].length;
+        const marks = paragraph.childAfter(offset).node?.marks ?? [];
+        edits.push({ from: from + offset, to: from + offset + match[3].length, text: next, marks });
+      } else {
+        // Fill only the newly inserted row, copying the nearest ordinal's notation.
+        const reference = numberCells.reduce<typeof cell | undefined>((closest, other) =>
+          other.match && (!closest || Math.abs(other.row - cell.row) < Math.abs(closest.row - cell.row)) ? other : closest, undefined);
+        edits.push({ from, to: from, text: `${prefix}${next}${reference?.match?.[4] ?? '.'}`,
+          marks: reference?.paragraph.firstChild?.marks ?? [] });
+      }
+    }
   }
 
-  for (const cell of numberCells) {
-    // Match the closest existing ordinal's notation/format when numbering a new cell.
-    const reference = cell.suffix === undefined ? numberCells.reduce<typeof cell | undefined>((closest, other) =>
-      other.suffix !== undefined && (!closest || Math.abs(other.row - cell.row) < Math.abs(closest.row - cell.row)) ? other : closest, undefined) : undefined;
-    const next = `${++number}${cell.suffix ?? reference?.suffix ?? '.'}`;
-    if (next !== cell.current) edits.push({ from: cell.from, to: cell.to, text: next, marks: reference?.marks ?? cell.marks });
-  }
-
-  // Apply from the end so earlier cell offsets remain valid even when 10. becomes 9.
-  for (const { from, to, text, marks } of edits.reverse()) {
+  // Apply edits in descending document order, including across multiple columns.
+  for (const { from, to, text, marks } of edits.sort((a, b) => b.from - a.from)) {
     tr.replaceWith(from, to, tr.doc.type.schema.text(text, marks));
   }
 }
@@ -103,7 +149,7 @@ export const deleteTableRows: Command = (state, dispatch) => {
   if (!selection?.canDeleteRow) return false;
 
   return deleteRow(state, dispatch && (tr => {
-    renumberTable(tr, tr.mapping.map(selection.tableStart - 1, -1));
+    renumberTable(tr, tr.mapping.map(selection.tableStart - 1, -1), selection.table);
     dispatch(tr.scrollIntoView());
   }));
 };
@@ -119,7 +165,7 @@ const insertRow = (side: 'before' | 'after'): Command => (state, dispatch) => {
   const rowIndex = side === 'before' ? selection.top : selection.bottom;
   const command = side === 'before' ? addRowBefore : addRowAfter;
   return command(state, dispatch && (tr => {
-    renumberTable(tr, tr.mapping.map(selection.tableStart - 1, -1), rowIndex);
+    renumberTable(tr, tr.mapping.map(selection.tableStart - 1, -1), selection.table, rowIndex);
     dispatch(tr.scrollIntoView());
   }));
 };

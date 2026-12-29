@@ -972,6 +972,14 @@
   -- Szablon HTML wstawianych źródeł został uproszczony: zmniejszono odstępy, paddingi i marginesy nagłówków, sekcji, komentarzy oraz cytatów.
   -- Poprawiono także uszkodzone literały tekstowe, dzięki czemu w treści statusu wyświetlają się poprawnie napisy `Powiązania` i `Powiązane podzadania`.
 ## Notatki ze spotkań
+- 2026-12-29 - Renumeracja wierszy z prefiksem literowym
+  -- W kolumnach Nr, Numer i Lp. usuwanie i wstawianie wierszy rozpoznaje spójną serię (np. A1-A10 lub D1-D3) i aktualizuje tylko cyfry, zachowując literę oraz formatowanie.
+  -- Operacja obejmuje wyłącznie bieżącą tabelę. Niejednoznaczne identyfikatory oraz inne kolumny pozostają bez zmian. Cofanie przywraca wiersz i numerację jednocześnie.
+- 2026-12-29 - Edycja plików Word w treści notatki
+  -- W sekcji treści dodano otwieranie lokalnych dokumentów DOCX, ich edycję i zapis do tego samego pliku (również Ctrl+S). Zwykła notatka pozostaje niezależna i może być wyeksportowana do nowego DOCX.
+  -- Zapis zachowuje pakiet dokumentu, ustawienia strony, nagłówki i stopki, a przed zastąpieniem pliku wykonuje kopię zapasową i kontroluje, czy plik nie zmienił się poza PCC.
+  -- Edytor obsługuje m.in. tekst, podstawowe formatowanie, tabele, listy, linki i obrazy osadzone w tekście. Złożone lub chronione dokumenty są blokowane, aby nie utracić treści; wygląd tekstu i podział stron mogą różnić się od Microsoft Word.
+  -- Szkic otwartego DOCX zapisuje się lokalnie w profilu PCC, poza bazą współdzielonych notatek. Nie zmieniono schematu SQLite.
 - 2026-07-08 - Ponawianie wysylki do Google Docs po autoryzacji
   -- Synchronizacja notatki z Google Docs korzysta ze wspolnego przeplywu ponownej autoryzacji Google po bledzie wygaslego tokenu albo brakujacego scope.
   -- Po poprawnym wklejeniu kodu autoryzacji aplikacja automatycznie dopisuje wybrana notatke do Google Docs bez ponownego potwierdzania tej samej akcji.

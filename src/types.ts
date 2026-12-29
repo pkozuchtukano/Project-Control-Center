@@ -393,6 +393,15 @@ export type Estimation = {
   lastModified: string;
 };
 
+export type MeetingNoteWordDraft = {
+  id: string;
+  filePath: string;
+  fingerprint: string;
+  content: string;
+  savedContent: string;
+  converted?: boolean;
+};
+
 export type MeetingNoteData = {
   projectId: string;
   titleTemplate: string;

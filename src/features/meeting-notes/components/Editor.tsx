@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useEditor, useEditorState, EditorContent, type Editor as TiptapEditor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
-import { Mark } from '@tiptap/core';
+import { Extension, Mark, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Underline from '@tiptap/extension-underline';
@@ -16,7 +16,7 @@ import {
   Bold, Italic, Underline as UnderlineIcon,
   List, ListOrdered,
   Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Pilcrow,
-  Quote, Undo, Redo, Highlighter, Eraser
+  Quote, Undo, Redo, Highlighter, Eraser, AlignLeft, AlignCenter, AlignRight, AlignJustify
 } from 'lucide-react';
 
 const Highlight = Mark.create({
@@ -37,8 +37,45 @@ const Highlight = Mark.create({
   renderHTML({ HTMLAttributes }) { return ['mark', HTMLAttributes, 0]; },
 });
 
+// Keep direct DOCX formatting when Tiptap parses/serializes the document.
+const WordTextStyle = Mark.create({
+  name: 'wordTextStyle',
+  addAttributes() {
+    return {
+      font: { default: null, parseHTML: el => el.getAttribute('data-word-font'), renderHTML: attrs => attrs.font && /^[\p{L}\p{N} ._-]{1,100}$/u.test(attrs.font) ? { 'data-word-font': attrs.font, style: `font-family: "${attrs.font}"` } : {} },
+      size: { default: null, parseHTML: el => el.getAttribute('data-word-size'), renderHTML: attrs => Number(attrs.size) >= 2 && Number(attrs.size) <= 400 ? { 'data-word-size': attrs.size, style: `font-size: ${Number(attrs.size) / 2}pt` } : {} },
+      color: { default: null, parseHTML: el => el.getAttribute('data-word-color'), renderHTML: attrs => attrs.color && /^[a-f0-9]{6}$/i.test(attrs.color) ? { 'data-word-color': attrs.color, style: `color: #${attrs.color}` } : {} },
+    };
+  },
+  parseHTML() { return [{ tag: 'span[data-word-font], span[data-word-size], span[data-word-color]' }]; },
+  renderHTML({ HTMLAttributes }) { return ['span', HTMLAttributes, 0]; },
+});
+const WordParagraphStyle = Extension.create({
+  name: 'wordParagraphStyle',
+  addGlobalAttributes() {
+    return [{ types: ['paragraph', 'heading'], attributes: {
+      wordStyle: { default: null, parseHTML: el => el.getAttribute('data-word-style'), renderHTML: attrs => attrs.wordStyle ? { 'data-word-style': attrs.wordStyle } : {} },
+      wordAlign: { default: null, parseHTML: el => el.getAttribute('data-word-align'), renderHTML: attrs => ['left', 'center', 'right', 'justify'].includes(attrs.wordAlign) ? { 'data-word-align': attrs.wordAlign, style: `text-align: ${attrs.wordAlign}` } : {} },
+    } }];
+  },
+});
+
+const WordInlineImage = Node.create({
+  name: 'wordInlineImage',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() { return { src: { default: '' }, alt: { default: '' }, width: { default: 100 }, height: { default: 100 } }; },
+  parseHTML() { return [{ tag: 'img[src]', getAttrs: node => /^data:image\/(?:png|jpeg|gif|bmp);base64,[a-z0-9+/=]+$/i.test((node as HTMLElement).getAttribute('src') || '') ? null : false }]; },
+  renderHTML({ HTMLAttributes }) { return ['img', { ...HTMLAttributes, style: 'display: inline-block; max-width: 100%; height: auto; vertical-align: middle;' }]; },
+});
+
 interface EditorProps {
   content: string;
+  editable?: boolean;
+  wordMode?: boolean;
   onChange: (content: string) => void;
   placeholder?: string;
   stakeholders?: { id: string, name: string }[];
@@ -81,6 +118,8 @@ const MenuButton = ({
 
 export const Editor = ({
   content,
+  editable = true,
+  wordMode = false,
   onChange,
   placeholder = 'Zacznij pisać notatki...',
   stakeholders = [],
@@ -101,6 +140,7 @@ export const Editor = ({
       }),
       Underline,
       Highlight,
+      ...(wordMode ? [WordTextStyle, WordParagraphStyle, WordInlineImage] : []),
       ...tableExtensions,
       Link.configure({
         openOnClick: openLinksOnClick,
@@ -126,7 +166,7 @@ export const Editor = ({
       }),
     ],
     content,
-    editable: true,
+    editable,
     editorProps: {
       attributes: { style: `min-height: ${minHeight}px` },
       handlePaste: pasteTextTable,
@@ -135,6 +175,8 @@ export const Editor = ({
       onChange(editor.getHTML());
     },
   });
+
+  useEffect(() => { editor?.setEditable(editable, false); }, [editor, editable]);
 
   useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber });
 
@@ -191,49 +233,49 @@ export const Editor = ({
         <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
 
         <MenuButton
-          onClick={() => editor.chain().focus().setParagraph().run()}
+          onClick={() => editor.chain().focus().setParagraph().updateAttributes('paragraph', { wordStyle: null }).run()}
           isActive={editor.isActive('paragraph')}
           title="Zwykły tekst"
         >
           <Pilcrow size={18} />
         </MenuButton>
         <MenuButton
-          onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).updateAttributes('paragraph', { wordStyle: null }).updateAttributes('heading', { wordStyle: null }).run()}
           isActive={editor.isActive('heading', { level: 1 })}
           title="Nagłówek 1"
         >
           <Heading1 size={18} />
         </MenuButton>
         <MenuButton
-          onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).updateAttributes('paragraph', { wordStyle: null }).updateAttributes('heading', { wordStyle: null }).run()}
           isActive={editor.isActive('heading', { level: 2 })}
           title="Nagłówek 2"
         >
           <Heading2 size={18} />
         </MenuButton>
         <MenuButton
-          onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).updateAttributes('paragraph', { wordStyle: null }).updateAttributes('heading', { wordStyle: null }).run()}
           isActive={editor.isActive('heading', { level: 3 })}
           title="Nagłówek 3"
         >
           <Heading3 size={18} />
         </MenuButton>
         <MenuButton
-          onClick={() => editor.chain().focus().toggleHeading({ level: 4 }).run()}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 4 }).updateAttributes('paragraph', { wordStyle: null }).updateAttributes('heading', { wordStyle: null }).run()}
           isActive={editor.isActive('heading', { level: 4 })}
           title="Nagłówek 4"
         >
           <Heading4 size={18} />
         </MenuButton>
         <MenuButton
-          onClick={() => editor.chain().focus().toggleHeading({ level: 5 }).run()}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 5 }).updateAttributes('paragraph', { wordStyle: null }).updateAttributes('heading', { wordStyle: null }).run()}
           isActive={editor.isActive('heading', { level: 5 })}
           title="Nagłówek 5"
         >
           <Heading5 size={18} />
         </MenuButton>
         <MenuButton
-          onClick={() => editor.chain().focus().toggleHeading({ level: 6 }).run()}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 6 }).updateAttributes('paragraph', { wordStyle: null }).updateAttributes('heading', { wordStyle: null }).run()}
           isActive={editor.isActive('heading', { level: 6 })}
           title="Nagłówek 6"
         >
@@ -280,7 +322,8 @@ export const Editor = ({
         >
           <Redo size={18} />
         </MenuButton>
-        {toolbar === 'selection' && <>
+        {wordMode && <><div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />{([{ value: 'left', icon: AlignLeft, title: 'Do lewej' }, { value: 'center', icon: AlignCenter, title: 'Wyśrodkuj' }, { value: 'right', icon: AlignRight, title: 'Do prawej' }, { value: 'justify', icon: AlignJustify, title: 'Wyjustuj' }]).map(({ value, icon: AlignmentIcon, title }) => <MenuButton key={value} title={title} isActive={editor.isActive({ wordAlign: value })} onClick={() => editor.chain().focus().updateAttributes('paragraph', { wordAlign: value }).updateAttributes('heading', { wordAlign: value }).run()}><AlignmentIcon size={18}/></MenuButton>)}</>}
+        {(toolbar === 'selection' || wordMode) && <>
           <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
           {[
             { color: '#fca5a5', title: 'Wyróżnij na czerwono' },
@@ -300,7 +343,7 @@ export const Editor = ({
   );
 
   return (
-    <div className="flex flex-col w-full border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden bg-white dark:bg-gray-900/50 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
+    <div inert={!editable} className="flex flex-col w-full border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden bg-white dark:bg-gray-900/50 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
       {toolbar === 'selection' ? <BubbleMenu editor={editor} appendTo={document.body} updateDelay={100}
         style={{ zIndex: 60 }} options={bubbleMenuOptions}>
         {menu}

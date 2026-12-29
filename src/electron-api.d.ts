@@ -5,6 +5,7 @@ import type {
   DailySection,
   GeminiGenerateRequest,
   GeminiGenerateResponse,
+  MeetingNoteWordDraft,
   MaintenanceEntry,
   MaintenanceTicket,
   MaintenanceInvoiceEmailTemplateData,
@@ -59,6 +60,13 @@ declare global {
       importOrders: (data: { orders: any[], projectId: string }) => Promise<{ success: boolean }>;
       getEstimation: (projectId: string) => Promise<any>;
       saveEstimation: (data: { projectId: string, data: any }) => Promise<{ success: boolean }>;
+      loadNoteWordDraft: (projectId: string) => Promise<MeetingNoteWordDraft | undefined>;
+      saveNoteWordDraft: (projectId: string, draft?: MeetingNoteWordDraft) => Promise<void>;
+      openNoteWord: () => Promise<{ id: string; filePath: string; fingerprint: string; bytes: Uint8Array } | null>;
+      canSaveNoteWord: (id: string, hash: string) => Promise<boolean>;
+      closeNoteWord: (id: string) => Promise<void>;
+      saveNoteWord: (id: string, hash: string, bytes: Uint8Array) => Promise<{ fingerprint: string; backupPath: string }>;
+      exportNoteWord: (name: string, bytes: Uint8Array) => Promise<string | null>;
       getMeetingNotes: (projectId: string) => Promise<any>;
       saveMeetingNotes: (data: { projectId: string, data: any }) => Promise<{ success: boolean }>;
       getOrderProtocolEmailTemplate: (projectId: string) => Promise<OrderProtocolEmailTemplateData | null>;

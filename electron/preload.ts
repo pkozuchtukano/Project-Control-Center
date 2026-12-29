@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { MeetingNoteWordDraft } from '../src/types';
 import type { AppendGoogleNoteData } from '../src/features/meeting-notes/services/noteTables';
 
 // Expose safe context to the React app
@@ -39,6 +40,13 @@ contextBridge.exposeInMainWorld('electron', {
     importOrders: (data: { orders: any[], projectId: string }) => ipcRenderer.invoke('import-orders', data),
     getEstimation: (projectId: string) => ipcRenderer.invoke('get-estimation', projectId),
     saveEstimation: (data: { projectId: string, data: any }) => ipcRenderer.invoke('save-estimation', data),
+    loadNoteWordDraft: (projectId: string) => ipcRenderer.invoke('note-word-draft-load', projectId),
+    saveNoteWordDraft: (projectId: string, draft?: MeetingNoteWordDraft) => ipcRenderer.invoke('note-word-draft-save', projectId, draft),
+    openNoteWord: () => ipcRenderer.invoke('note-word-open'),
+    canSaveNoteWord: (id: string, hash: string) => ipcRenderer.invoke('note-word-can-save', id, hash),
+    closeNoteWord: (id: string) => ipcRenderer.invoke('note-word-close', id),
+    saveNoteWord: (id: string, hash: string, bytes: Uint8Array) => ipcRenderer.invoke('note-word-save', id, hash, bytes),
+    exportNoteWord: (name: string, bytes: Uint8Array) => ipcRenderer.invoke('note-word-export', name, bytes),
     getMeetingNotes: (projectId: string) => ipcRenderer.invoke('get-meeting-notes', projectId),
     saveMeetingNotes: (data: { projectId: string, data: any }) => ipcRenderer.invoke('save-meeting-notes', data),
     getOrderProtocolEmailTemplate: (projectId: string) => ipcRenderer.invoke('get-order-protocol-email-template', projectId),

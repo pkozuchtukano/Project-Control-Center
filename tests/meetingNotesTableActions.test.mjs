@@ -248,3 +248,62 @@ test('right-click within a selected rectangle retains it; right-click elsewhere 
   assert.equal(selection.left, 2);
   assert.equal(getTableContextSelection(editor.state, 2), null);
 });
+
+test('removing A5 repairs the A1-A10 sequence in Nr, without changing descriptions or the D table', () => {
+  const aRows = Array.from({ length: 10 }, (_, i) => [`A${i + 1}`, `Opis A${i + 1}`]);
+  const dRows = Array.from({ length: 3 }, (_, i) => [`D${i + 1}`, `Opis D${i + 1}`]);
+  const aTable = makeTable(['Nr', 'Opis'], aRows, true);
+  const dTable = makeTable(['Nr', 'Opis'], dRows);
+  const editor = makeEditor([aTable, dTable], 5, 1);
+  const original = editor.state.doc;
+  assert.ok(deleteTableRows(editor.state, editor.dispatch));
+  assert.deepEqual(editor.values(0), [['Nr', 'Opis'], ...aRows.filter((_, i) => i !== 4).map(([, description], i) => [`A${i + 1}`, description])]);
+  assert.ok(editor.tableAt(1).node.eq(dTable));
+  assert.ok(schema.marks.bold.isInSet(editor.tableAt(0).node.child(9).firstChild.firstChild.firstChild.marks));
+  assert.ok(undo(editor.state, editor.dispatch));
+  assert.ok(editor.state.doc.eq(original));
+  assert.ok(redo(editor.state, editor.dispatch));
+  editor.select(1, 1, 1);
+  assert.ok(deleteTableRows(editor.state, editor.dispatch));
+  assert.deepEqual(editor.values(1), [['Nr', 'Opis'], ['D1', 'Opis D2'], ['D2', 'Opis D3']]);
+  assert.deepEqual(editor.values(0).slice(1).map(r => r[0]), Array.from({ length: 9 }, (_, i) => `A${i + 1}`));
+});
+
+test('repair an existing gap and infer the letter before deleting a range of rows', () => {
+  const editor = makeEditor([makeTable(['Opis', 'Nr'], [['a', 'G1'], ['b', 'G2'], ['c', 'G4'], ['d', 'G5'], ['e', 'G6']])], 1, 0);
+  editor.selectRange(1, 0, 2, 1);
+  assert.ok(deleteTableRows(editor.state, editor.dispatch));
+  assert.deepEqual(editor.values(), [['Opis', 'Nr'], ['c', 'G1'], ['d', 'G2'], ['e', 'G3']]);
+});
+
+test('inserting a row in a prefixed number column retains the detected letter and punctuation', () => {
+  const editor = makeEditor([makeTable(['Numer', 'Opis'], [['D1)', 'A'], ['D2)', 'B'], ['D3)', 'C']], true)], 2, 1);
+  assert.ok(insertTableRowAbove(editor.state, editor.dispatch));
+  assert.deepEqual(editor.values(), [['Numer', 'Opis'], ['D1)', 'A'], ['D2)', ''], ['D3)', 'B'], ['D4)', 'C']]);
+  assert.ok(schema.marks.bold.isInSet(editor.tableAt(0).node.child(2).firstChild.firstChild.firstChild.marks));
+});
+
+test('change only digits, retaining separate formatting of the prefix and punctuation', () => {
+  const marked = (letter, digits) => schema.nodes.tableCell.create(null, schema.nodes.paragraph.create(null, [
+    schema.text(letter, [schema.marks.bold.create()]), schema.text(digits, [schema.marks.italic.create()]), schema.text('.')
+  ]));
+  const table = schema.nodes.table.create(null, [row([cell('Nr', true), cell('Opis', true)]), row([marked('A', '1'), cell('a')]), row([marked('A', '2'), cell('b')])]);
+  const editor = makeEditor([table], 1, 1);
+  assert.ok(deleteTableRows(editor.state, editor.dispatch));
+  const ordinal = editor.tableAt(0).node.child(1).firstChild.firstChild;
+  assert.equal(ordinal.textContent, 'A1.');
+  assert.ok(schema.marks.bold.isInSet(ordinal.child(0).marks));
+  assert.ok(schema.marks.italic.isInSet(ordinal.child(1).marks));
+  assert.equal(ordinal.child(2).marks.length, 0);
+});
+
+test('multiple numbering columns are independent; ambiguous or external identifiers stay unchanged', () => {
+  const editor = makeEditor([makeTable(['Nr', 'Lp.', 'ID', 'Opis'], [['A1', '1.', 'D1', 'a'], ['A2', '2.', 'D2', 'b'], ['A3', '3.', 'D3', 'c']])], 2, 3);
+  assert.ok(deleteTableRows(editor.state, editor.dispatch));
+  assert.deepEqual(editor.values(), [['Nr', 'Lp.', 'ID', 'Opis'], ['A1', '1.', 'D1', 'a'], ['A2', '2.', 'D3', 'c']]);
+  for (const ids of [['A108', 'A109', 'A115'], ['A1', 'D2', 'A3'], ['108', '109', '115']]) {
+    const other = makeEditor([makeTable(['Nr', 'Opis'], ids.map(id => [id, 'x']))], 2, 1);
+    assert.ok(deleteTableRows(other.state, other.dispatch));
+    assert.deepEqual(other.values().slice(1).map(r => r[0]), [ids[0], ids[2]]);
+  }
+});
